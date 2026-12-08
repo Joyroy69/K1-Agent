@@ -2842,6 +2842,8 @@ function wire() {
   $('#input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(false); } });
   if (App && App.addListener) Promise.resolve(App.addListener('backButton', () => {
     if (!$('#dialog').classList.contains('hidden')) { $('#dlgNo').click(); return; }
+    const mpk = document.querySelector('.mpk-back'); if (mpk) { mpk.remove(); return; } // the model list
+    if ($('#rowMenu')) { closeRowMenu(); return; } // a long-press menu on a chat or file row
     if ($('#pv')) { closePreview(); return; }
     if (!$('#setup').classList.contains('hidden') && $('#sCancel')) { $('#sCancel').click(); return; }
     if (!$('#sheet').classList.contains('hidden')) { if (S.edBack && S.edBack()) return; const b = $('#sheetBack'); if (!b.classList.contains('hidden')) b.click(); else closeSheetAsk(); return; }

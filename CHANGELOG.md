@@ -7,6 +7,9 @@ for its version.
 
 ## [Unreleased]
 
+## [1.54.25]
+- The Android Back button now closes the model list and the long-press menu on chat and file rows, instead of showing "Press Back again to exit".
+
 ## [1.54.24]
 - SSH upload of a file over 512 KB goes to a temp file first and replaces the real file only when complete (permissions kept).
 - The Git token is visible only to git in Termux commands, not to other commands in the same chain.
