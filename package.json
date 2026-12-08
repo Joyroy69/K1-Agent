@@ -1,6 +1,6 @@
 {
   "name": "kdex-agent",
-  "version": "1.54.25",
+  "version": "1.54.26",
   "private": true,
   "description": "KDex Agent for Android: a private AI assistant that works inside a folder you choose. Bring your own API key; no server.",
   "scripts": {

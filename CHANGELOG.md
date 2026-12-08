@@ -7,6 +7,9 @@ for its version.
 
 ## [Unreleased]
 
+## [1.54.26]
+- The Terminal chip no longer keeps extra room for the word "on" when the terminal is off, so there is no gap beside the label.
+
 ## [1.54.25]
 - The Android Back button now closes the model list and the long-press menu on chat and file rows, instead of showing "Press Back again to exit".
 

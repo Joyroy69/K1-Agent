@@ -407,7 +407,6 @@ html[data-theme=dark] .ab.pull{color:#fbbf6a}
 /* v1.29.0 */
 .card.repo .kv.long{flex-direction:column;gap:3px;align-items:stretch}
 .card.repo .kv.long span:last-child{text-align:left;word-break:normal;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
-#chipTerm .lbl{display:inline-flex;flex-direction:column;align-items:center}#chipTerm .lbl::after{content:"Terminal on";height:0;overflow:hidden;visibility:hidden}
 
 /* v1.30.0 */
 .gr{min-height:58px}
