@@ -24,13 +24,16 @@ jobs:
       skip: ${{ steps.rel.outputs.skip }}
       release: ${{ steps.rel.outputs.release }}
       tag: ${{ steps.rel.outputs.tag }}
+      build_type: ${{ steps.rel.outputs.build_type }}
     steps:
       - uses: actions/checkout@v4
       - name: Decide whether to publish a release
         id: rel
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           VER=$(node -p "require('./package.json').version")
-          SKIP=false; RELEASE=false; TAG="v$VER"
+          SKIP=false; RELEASE=false; TAG="v$VER"; BUILD=release
           if [ "${{ github.ref_type }}" = "tag" ]; then
             if [ "${{ github.ref_name }}" != "v$VER" ]; then echo "::error::Tag ${{ github.ref_name }} does not match package.json version $VER."; exit 1; fi
             RELEASE=true; TAG="${{ github.ref_name }}"
@@ -41,17 +44,21 @@ jobs:
               RELEASE=true
             fi
           fi
-          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"; echo "release=$RELEASE" >> "$GITHUB_OUTPUT"; echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version $VER, release=$RELEASE, skip=$SKIP, tag=$TAG"
-
+          # Publishing needs the four signing secrets. Without them (a fresh fork, for example) build a debug APK instead of failing.
+          if [ "$RELEASE" = "true" ] && [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::notice::No signing secrets found, building a debug APK instead of a release."
+            RELEASE=false; BUILD=debug
+          fi
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"; echo "release=$RELEASE" >> "$GITHUB_OUTPUT"; echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "build_type=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "version $VER, release=$RELEASE, skip=$SKIP, tag=$TAG, build=$BUILD"
   build:
     needs: check
     if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      BUILD_TYPE: ${{ github.event.inputs.build_type || 'release' }}
-      KDEX_JGIT: ${{ vars.KDEX_JGIT }}
+      BUILD_TYPE: ${{ github.event.inputs.build_type || needs.check.outputs.build_type || 'release' }}
+      K1_JGIT: ${{ vars.K1_JGIT }}
     steps:
       - uses: actions/checkout@v4
 
@@ -85,11 +92,11 @@ jobs:
           for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [ -z "${!v}" ]; then echo "::error::Missing GitHub secret $v. Add the 4 signing secrets (see README) or run with build_type=debug."; exit 1; fi
           done
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kdex.keystore"
-          echo "KDEX_KEYSTORE=$RUNNER_TEMP/kdex.keystore" >> "$GITHUB_ENV"
-          echo "KDEX_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "KDEX_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "KDEX_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/k1.keystore"
+          echo "K1_KEYSTORE=$RUNNER_TEMP/k1.keystore" >> "$GITHUB_ENV"
+          echo "K1_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "K1_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "K1_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Patch Android project
         run: node scripts/prepare-android.mjs
@@ -107,12 +114,12 @@ jobs:
         run: |
           mkdir -p out
           f=$(find android/app/build/outputs/apk -name "*.apk" | head -n1)
-          cp "$f" "out/KDex-Agent-${BUILD_TYPE}.apk"
+          cp "$f" "out/K1-${BUILD_TYPE}.apk"
           ls -lh out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: KDex-Agent-${{ env.BUILD_TYPE }}
+          name: K1-${{ env.BUILD_TYPE }}
           path: out/*
           if-no-files-found: error
 
@@ -121,9 +128,9 @@ jobs:
         run: |
           TAG="${{ needs.check.outputs.tag }}"; VER="${TAG#v}"
           awk -v h="## [$VER]" 'index($0,h)==1{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
-          [ -s notes.md ] || echo "KDex Agent $TAG" > notes.md
+          [ -s notes.md ] || echo "K1 $TAG" > notes.md
           echo "" >> notes.md
-          echo "Install: download KDex-Agent-release.apk below and open it. Your chats and settings stay. See CHANGELOG.md for all changes." >> notes.md
+          echo "Install: download K1-release.apk below and open it. Coming from the old app? Back up there, then restore that file in K1. Later K1 updates keep your chats and settings. See CHANGELOG.md for all changes." >> notes.md
 
       - name: Create tag and release
         if: needs.check.outputs.release == 'true'
@@ -131,6 +138,6 @@ jobs:
         with:
           tag_name: ${{ needs.check.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: KDex Agent ${{ needs.check.outputs.tag }}
+          name: K1 ${{ needs.check.outputs.tag }}
           body_path: notes.md
           files: out/*
