@@ -70,7 +70,7 @@ const PLAN_TOOL = {
     required: ['steps'],
   },
 };
-export const defaults = { theme: 'system', mode: 'balanced', maxSteps: 20, autoApply: false, autoDefault: false, maxOut: 32000, instructions: '', autoLearn: true, defaultModel: '', defaultThink: 'off', termux: false, gitTokenTermux: true, protectSecrets: true, outsideAsk: 'server', quietToasts: true, imageProvider: '', imageModel: '' };
+export const defaults = { theme: 'system', mode: 'balanced', maxSteps: 20, autoApply: false, autoDefault: false, maxOut: 32000, instructions: '', autoLearn: true, defaultModel: '', defaultThink: 'off', termux: false, gitTokenTermux: true, protectSecrets: true, outsideAsk: 'server', quietToasts: true, imageProvider: '', imageModel: '', customSystemPrompt: '', customSystemPromptMode: 'append' };
 
 export async function getSettings() {
   const st = await kvGet('settings', {});
@@ -217,6 +217,16 @@ async function readKdex(folder) {
     } catch (e) { /* no file or unreadable */ }
   }
   return '';
+}
+
+/**
+ * Combine the built-in system prompt with the user's custom system prompt.
+ * Empty custom text leaves the built-in prompt untouched; 'override' replaces it entirely.
+ */
+export function composeSystem(base, custom, mode) {
+  const text = String(custom || '').trim();
+  if (!text) return base;
+  return mode === 'override' ? text : base + '\n\n' + text;
 }
 
 function systemPrompt(folder, memory, summary, custom, termuxPath, pmap, kdex, imgOn, planMode, notes) {
@@ -399,7 +409,9 @@ async function buildContext(chat, rt, folder, settings, memory, scale = 1) {
   const pmap = real ? await projectMap(folder) : '';
   const kdex = real ? await readKdex(folder) : '';
   const imgOn = !!(real && settings.imageProvider && settings.imageModel);
-  return { system: systemPrompt(folder, memory, chat.summary, settings.custom || settings.instructions, termuxPathCtx, pmap, kdex, imgOn, !!settings.planMode, chat.notes), messages: msgs };
+  const base = systemPrompt(folder, memory, chat.summary, settings.custom || settings.instructions, termuxPathCtx, pmap, kdex, imgOn, !!settings.planMode, chat.notes);
+  const system = composeSystem(base, settings.customSystemPrompt, settings.customSystemPromptMode);
+  return { system, messages: msgs };
 }
 
 /** How full the chat history is compared with the token budget of the chosen mode (what the next message would send). */

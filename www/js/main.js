@@ -1917,6 +1917,10 @@ function openSettings() {
     '<label class="field"><span>Max steps per message</span><input id="setSteps" type="number" min="1" max="150" value="' + st.maxSteps + '"><small>Stops runaway tool loops. Raise it for big reviews or builds (try 60 or more); tap Continue if it still stops.</small></label>' +
     '<label class="field"><span>Max reply length</span><input id="setOut" type="number" min="1000" max="64000" step="1000" value="' + (st.maxOut || 32000) + '"><small>Longest single reply, in tokens. You only pay for what the model actually writes. If a model allows less, the app lowers it by itself.</small></label>' +
     '<label class="field"><span>Custom instructions</span><textarea id="setInstr" placeholder="Tone, language, rules...">' + esc(st.instructions) + '</textarea></label>' +
+    '<div class="h3">System prompt</div>' +
+    '<label class="field"><span>Custom system prompt</span><textarea id="setSysPrompt" placeholder="Persona, extra rules or knowledge for every reply...">' + esc(st.customSystemPrompt) + '</textarea><small>Your own text for the model\'s system prompt. Leave it empty to use the built-in one unchanged.</small></label>' +
+    '<div class="field"><span>When text is entered</span>' + seg('setSysMode', [['append', 'Append'], ['override', 'Override']], st.customSystemPromptMode || 'append') + '<small><b>Append</b> keeps KDex-Agent\'s file-editing, diff and tool instructions and adds your text after them. <b>Override</b> replaces the whole built-in prompt, so project file-editing and diff tools may stop working.</small></div>' +
+    '<button id="setSysReset" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Reset to default</span></button>' +
     '<div class="h3">Images</div>' +
     '<label class="field"><span>Image provider</span><select id="setImgProv"><option value="">Off</option>' + S.providers.filter((p) => p.type !== 'anthropic').map((p) => '<option value="' + esc(p.id) + '"' + (p.id === st.imageProvider ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></label>' +
     '<small id="imgOff" class="' + (st.imageProvider ? 'hidden' : '') + '" style="display:block;margin:-4px 0 8px">Pick a provider to let the agent create pictures.</small>' +
@@ -1963,6 +1967,13 @@ function openSettings() {
   $('#setSteps').onchange = (e) => save({ maxSteps: Math.max(1, Math.min(150, Number(e.target.value) || 20)) });
   $('#setOut').onchange = (e) => save({ maxOut: Math.max(1000, Math.min(64000, Math.round(Number(e.target.value)) || 32000)) });
   $('#setInstr').onchange = (e) => save({ instructions: e.target.value });
+  $('#setSysPrompt').onchange = (e) => save({ customSystemPrompt: e.target.value });
+  bindSeg('setSysMode', (v) => save({ customSystemPromptMode: v }));
+  $('#setSysReset').onclick = () => {
+    const t = $('#setSysPrompt'); if (t) t.value = '';
+    $$('#setSysMode .btn', body).forEach((x) => x.classList.toggle('on', x.dataset.v === 'append'));
+    save({ customSystemPrompt: '', customSystemPromptMode: 'append' }).then(() => toast('System prompt reset'));
+  };
   $('#addProv').onclick = () => showSetup(false);
   $$('[data-am]', body).forEach((b) => b.onclick = () => openAddModels(S.providers.find((x) => x.id === b.dataset.am)));
   $$('[data-rmm]', body).forEach((b) => b.onclick = async () => {

@@ -6,6 +6,7 @@ All notable changes to KDex Agent are recorded here. The format follows
 for its version.
 
 ## [Unreleased]
+- Settings > System prompt: add your own system prompt text and choose Append (keeps the built-in file-editing, diff and tool instructions and adds your text after them) or Override (replaces the built-in prompt entirely). Reset to default clears it. The text and mode are saved on the phone and included in backups.
 
 ## [1.54.26]
 - The Terminal chip no longer keeps extra room for the word "on" when the terminal is off, so there is no gap beside the label.
