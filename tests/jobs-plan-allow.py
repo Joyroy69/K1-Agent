@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright
-HOOK="""window.__calls=[];window.__kdexTermux=async(o)=>{window.__calls.push(o.command);
+HOOK="""window.__calls=[];window.__k1Termux=async(o)=>{window.__calls.push(o.command);
  if(/nohup/.test(o.command)) return {stdout:'Started job web (pid 123). Check it with check_job.',stderr:'',exitCode:0};
  if(/tail -n/.test(o.command)&&/RUNNING/.test(o.command)) return {stdout:'[RUNNING pid 123]\\nServing HTTP on 0.0.0.0 port 8080',stderr:'',exitCode:0};
  return {stdout:'a.txt\\nb.txt\\n',stderr:'',exitCode:0};};"""

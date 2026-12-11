@@ -1,5 +1,5 @@
 // Checks GitHub Releases for a newer version. Nothing is sent except a normal public request to api.github.com.
-export const REPO = 'kamilhussen24/KDex-Agent';
+export const REPO = 'joyroy69/K1-Agent';
 export const REPO_URL = 'https://github.com/' + REPO;
 
 /** "v1.38.0" -> [1,38,0]; anything else -> null. */

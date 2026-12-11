@@ -16,7 +16,7 @@ with sync_playwright() as p:
     pg.tap('#svGo'); print('empty host ->', pg.inner_text('#svOut'))
     pg.fill('#svHost', 'bad.invalid'); pg.fill('#svUser', 'deploy'); pg.tap('#svGo'); print('no password ->', pg.inner_text('#svOut'))
     pg.fill('#svPass', 'pw'); pg.tap('#svGo'); pg.wait_for_timeout(400); print('bad host ->', pg.inner_text('#svOut'))
-    pg.fill('#svHost', 'vps.kamildex.com'); pg.fill('#svPass', 'wrong'); pg.tap('#svGo'); pg.wait_for_timeout(400); print('wrong password ->', pg.inner_text('#svOut'))
+    pg.fill('#svHost', 'vps.k1.example'); pg.fill('#svPass', 'wrong'); pg.tap('#svGo'); pg.wait_for_timeout(400); print('wrong password ->', pg.inner_text('#svOut'))
     pg.fill('#svPass', 'pw'); pg.fill('#svRoot', '/nowhere/at/all'); pg.tap('#svGo'); pg.wait_for_timeout(400); print('missing folder ->', pg.inner_text('#svOut')[:70])
     pg.fill('#svName', 'My VPS'); pg.fill('#svRoot', '/var/www/site'); pg.tap('#svGo'); pg.wait_for_selector('.sv-rows'); pg.wait_for_timeout(200)
     print('test result rows:', pg.evaluate("[...document.querySelectorAll('.sv-row')].map(r=>r.innerText)"), '| button:', pg.inner_text('#svGo')); pg.screenshot(path=SH + 'v149-tested.png')

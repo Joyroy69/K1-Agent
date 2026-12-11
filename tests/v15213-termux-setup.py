@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     b=p.chromium.launch(); pg=b.new_context(viewport={'width':360,'height':740},device_scale_factor=2).new_page(); errs=[]
     pg.on('pageerror',lambda e: errs.append(str(e)))
-    pg.add_init_script("window.__kdexTermux=async()=>{ if(window.__fail) throw new Error('Termux did not answer'); return {exitCode:0,stdout:'ok\\naarch64',stderr:''}; }")
+    pg.add_init_script("window.__k1Termux=async()=>{ if(window.__fail) throw new Error('Termux did not answer'); return {exitCode:0,stdout:'ok\\naarch64',stderr:''}; }")
     pg.goto('http://127.0.0.1:4011/'); pg.wait_for_timeout(500); pg.click('#sSkip'); pg.wait_for_selector('#topFolderBtn')
     def opent():
         pg.click('#topFolderBtn'); pg.click('#pOpen'); pg.wait_for_selector('#chipGit'); pg.wait_for_timeout(300); pg.click('#chipTerm'); pg.wait_for_timeout(500)

@@ -1,6 +1,6 @@
 import json
 from playwright.sync_api import sync_playwright
-REL = {'tag_name': 'v9.9.9', 'html_url': 'https://github.com/kamilhussen24/KDex-Agent/releases/tag/v9.9.9', 'body': 'notes', 'assets': [{'name': 'KDex-Agent-release.apk', 'browser_download_url': 'https://github.com/kamilhussen24/KDex-Agent/releases/download/v9.9.9/KDex-Agent-release.apk', 'size': 5242880}]}
+REL = {'tag_name': 'v9.9.9', 'html_url': 'https://github.com/joyroy69/K1-Agent/releases/tag/v9.9.9', 'body': 'notes', 'assets': [{'name': 'K1-release.apk', 'browser_download_url': 'https://github.com/joyroy69/K1-Agent/releases/download/v9.9.9/K1-release.apk', 'size': 5242880}]}
 with sync_playwright() as p:
     b = p.chromium.launch()
     for mode in ('light', 'dark'):
@@ -17,7 +17,7 @@ with sync_playwright() as p:
         pg.goto('http://127.0.0.1:4011/'); pg.wait_for_timeout(500); pg.click('#sSkip'); pg.wait_for_selector('#topFolderBtn')
         pg.click('#menuBtn'); pg.click('#dSettings'); pg.wait_for_selector('#licBtn'); pg.evaluate("document.querySelector('#licBtn').scrollIntoView()")
         print(mode, 'about:', pg.inner_text('.sheet-body').split('About')[-1].replace('\n', ' | ')[:200])
-        assert 'Kamil Hussen' in pg.inner_text('.sheet-body') and pg.get_attribute('a.link', 'href') == 'https://github.com/kamilhussen24/KDex-Agent'
+        assert 'Joyanto Roy Chowdhury' in pg.inner_text('.sheet-body') and pg.get_attribute('a.link', 'href') == 'https://github.com/joyroy69/K1-Agent'
         pg.click('#updGo'); pg.wait_for_function("document.querySelector('#updState').textContent.includes('available')"); pg.wait_for_timeout(200)
         print(mode, 'newer:', pg.inner_text('#updState'), '|', pg.inner_text('#updBox a'), '|', pg.get_attribute('#updBox a', 'href'))
         assert '9.9.9' in pg.inner_text('#updState') and pg.get_attribute('#updBox a', 'href').endswith('.apk')
@@ -26,7 +26,7 @@ with sync_playwright() as p:
         pg.click('#sheetClose'); pg.click('#menuBtn'); pg.click('#dSettings'); pg.wait_for_selector('#updState'); pg.wait_for_timeout(300)
         print(mode, 'reopen shows cached:', pg.inner_text('#updState'))
         pg.evaluate("window.scrollTo(0,0)")
-        pg.click('#licBtn'); pg.wait_for_selector('text=Eclipse JGit'); print(mode, 'licenses:', 'KDex Agent License' in pg.inner_text('.sheet-body') and 'SIL OFL' in pg.inner_text('.sheet-body'))
+        pg.click('#licBtn'); pg.wait_for_selector('text=Eclipse JGit'); print(mode, 'licenses:', 'K1 License' in pg.inner_text('.sheet-body') and 'SIL OFL' in pg.inner_text('.sheet-body'))
         pg.screenshot(path=f'shots/lic-{mode}.png'); pg.click('#sheetBack'); pg.wait_for_selector('#licBtn')
         assert not errs, errs
         ctx.close()

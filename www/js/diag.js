@@ -52,7 +52,7 @@ export async function entries() { await load(); items = prune(items); return ite
 export async function clear() { items = []; loaded = true; await kvSet('diag.log', []); }
 
 export function format(list, info = {}) {
-  const head = ['KDex Agent diagnostics', ...Object.entries(info).map(([k, v]) => k + ': ' + v), ''];
+  const head = ['K1 diagnostics', ...Object.entries(info).map(([k, v]) => k + ': ' + v), ''];
   const pad = (n) => String(n).padStart(2, '0');
   const rows = list.slice().reverse().map((e) => {
     const d = new Date(e.t);

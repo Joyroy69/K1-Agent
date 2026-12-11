@@ -26,7 +26,7 @@ with sync_playwright() as p:
     # ---- server
     pg.click('#sheetClose'); pg.wait_for_timeout(300); pg.click('#menuBtn'); pg.click('#dNew'); pg.wait_for_timeout(500)
     calm(pg); pg.click('#chipFolder'); pg.wait_for_selector('#pServer'); pg.click('#pServer'); pg.wait_for_selector('#svGo')
-    pg.fill('#svHost', 'vps.kamildex.com'); pg.fill('#svUser', 'deploy'); pg.fill('#svPass', 'pw'); pg.fill('#svName', 'My VPS'); pg.fill('#svRoot', '/var/www/site'); pg.click('#svGo'); pg.wait_for_selector('.sv-rows'); pg.click('#svGo'); pg.wait_for_timeout(900)
+    pg.fill('#svHost', 'vps.k1.example'); pg.fill('#svUser', 'deploy'); pg.fill('#svPass', 'pw'); pg.fill('#svName', 'My VPS'); pg.fill('#svRoot', '/var/www/site'); pg.click('#svGo'); pg.wait_for_selector('.sv-rows'); pg.click('#svGo'); pg.wait_for_timeout(900)
     pg.click('#chipFiles'); pg.wait_for_selector('#rfUp'); pg.wait_for_timeout(300); print('server rows:', names(pg))
     calm(pg); pg.click('#sheet [data-p="index.php"]'); pg.wait_for_selector('#rowMenu'); m = menu(pg); print('server menu:', m, '| title:', title(pg)); pg.screenshot(path='/tmp/kt/shots/v1526-server-menu.png')
     assert m == ['Open', 'Edit', 'Rename', 'Copy', 'Download', 'Delete'], m

@@ -26,8 +26,8 @@ export function redactPatterns(text) {
     .replace(/"([\w.-]*(?:key|secret|token|passw(?:or)?d|pwd|credentials?|authorization)|pass)"(\s*:\s*)"([^"]{6,})"/gi, '"$1"$2"***"');
 }
 
-const bad=['cat .env','cat /root/app/.env.production','rev .env','tr a-z A-Z < .env','cut -c1-80 .env','sort .env','source .env && echo $KEY','while read l; do echo $l; done < .env','printenv','env','pm2 show kdex-chat','pm2 env 11','pm2 jlist','cat ~/.ssh/id_rsa','cat ~/amnezia_ed25519','cat ~/.aws/credentials','cat /proc/1/environ','docker inspect web','tac .env','cat /etc/shadow','python3 -c "print(open(\'.env\').read())"','cat ~/.docker/config.json','cat ~/.config/gh/hosts.yml','cat ~/.bash_history','history','ls ~/.ssh','systemctl show nginx','env | sort','export -p'];
-const good=['ls -la','cat package.json','pm2 status','pm2 restart kdex-chat --update-env','pm2 logs kdex-chat --lines 20','npm install','node server.js','git status','env FOO=1 node x.js','set -e','grep -rn "box-shadow" src','cat .env.example','cp .env.example x','ls /etc/nginx/sites-enabled','tail -n 50 /var/log/nginx/error.log','curl -sI https://kamildex.com','systemctl restart nginx','systemctl status nginx','docker ps','cat README.md','echo $HOME','python3 -m venv .venv','source .venv/bin/activate','df -h','free -m','nginx -t','cat /etc/hostname'];
+const bad=['cat .env','cat /root/app/.env.production','rev .env','tr a-z A-Z < .env','cut -c1-80 .env','sort .env','source .env && echo $KEY','while read l; do echo $l; done < .env','printenv','env','pm2 show k1-chat','pm2 env 11','pm2 jlist','cat ~/.ssh/id_rsa','cat ~/amnezia_ed25519','cat ~/.aws/credentials','cat /proc/1/environ','docker inspect web','tac .env','cat /etc/shadow','python3 -c "print(open(\'.env\').read())"','cat ~/.docker/config.json','cat ~/.config/gh/hosts.yml','cat ~/.bash_history','history','ls ~/.ssh','systemctl show nginx','env | sort','export -p'];
+const good=['ls -la','cat package.json','pm2 status','pm2 restart k1-chat --update-env','pm2 logs k1-chat --lines 20','npm install','node server.js','git status','env FOO=1 node x.js','set -e','grep -rn "box-shadow" src','cat .env.example','cp .env.example x','ls /etc/nginx/sites-enabled','tail -n 50 /var/log/nginx/error.log','curl -sI https://kamildex.com','systemctl restart nginx','systemctl status nginx','docker ps','cat README.md','echo $HOME','python3 -m venv .venv','source .venv/bin/activate','df -h','free -m','nginx -t','cat /etc/hostname'];
 let ok=true;
 for (const c of bad) if(!SECRET_READ.test(c)){ok=false;console.log('MISSED  ',c);}
 for (const c of good) if(SECRET_READ.test(c)){ok=false;console.log('FALSEPOS',c);}
@@ -35,7 +35,7 @@ console.log(ok?'rules ok':'rules FAIL');
 const r=redactPatterns(`BOT_TOKEN=12345:ABCdefGhIJKlmNoPQRsTUVwxyz
 DB_PASSWORD="hunter2hunter2"
 PORT=3100
-"apiKey": "abcdef123456", "name": "kdex-chat"
+"apiKey": "abcdef123456", "name": "k1-chat"
 Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456
 sk-ant-${''}api03-abcdefghijklmnopqrstuvwx
 -----BEGIN OPENSSH PRIV${''}ATE KEY-----
@@ -45,7 +45,7 @@ box-shadow: 0 0 4px; keyboard=short`);
 console.log(r);
 
 // v1.49.9: harmless words must not be masked
-for (const s of ['{"author": "Kamil Hussen", "passport": "^0.6.0", "name": "kdex-chat"}','"password-validator": "^1.2.3", "bypass": "yes-please"','GIT_AUTHOR_NAME=Kamil Hussen']) {
+for (const s of ['{"author": "Joyanto Roy Chowdhury", "passport": "^0.6.0", "name": "k1-chat"}','"password-validator": "^1.2.3", "bypass": "yes-please"','GIT_AUTHOR_NAME=Joyanto Roy Chowdhury']) {
   if (redactPatterns(s)!==s) { console.log('FALSE POSITIVE', s); process.exitCode=1; }
 }
 if (redactPatterns('"apiKey": "abcdef123456"')==='"apiKey": "abcdef123456"') { console.log('MISSED apiKey'); process.exitCode=1; }

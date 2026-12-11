@@ -21,7 +21,7 @@ import { IMAGE_TOOL, imageSetup, requestImage, targetPath, previewOf } from './i
 import { RELEASE_TOOLS, RELEASE_READS, checkProject, formatCheck, planBump, bumpPreview, planRelease, releasePreview, releaseInfo, reviewChanges, cleanFindings } from './release.js';
 
 const CONTEXT_FULL = /context.{0,25}(length|window|limit)|maximum context|too many tokens|prompt is too long|input is too long|input.{0,20}too long|reduce the length|exceeds? (the )?(model|token|context)|token limit|string too long/i;
-export const BUDGETS = { economy: 3000, balanced: 9000, full: 60000 };
+export const BUDGETS = { off: 4000000, economy: 3000, balanced: 9000, full: 60000 };
 
 // ------------------------------------------------------------------ settings & models
 const FILE_TOOL = {
@@ -70,11 +70,16 @@ const PLAN_TOOL = {
     required: ['steps'],
   },
 };
-export const defaults = { theme: 'system', mode: 'balanced', maxSteps: 20, autoApply: false, autoDefault: false, maxOut: 32000, instructions: '', autoLearn: true, defaultModel: '', defaultThink: 'off', termux: false, gitTokenTermux: true, protectSecrets: true, outsideAsk: 'server', quietToasts: true, imageProvider: '', imageModel: '', customSystemPrompt: '', customSystemPromptMode: 'append' };
+export const defaults = { theme: 'system', mode: 'balanced', maxSteps: 20, autoApply: false, autoDefault: false, maxOut: 32000, autoLearn: true, defaultModel: '', defaultThink: 'off', termux: false, gitTokenTermux: true, protectSecrets: true, outsideAsk: 'server', quietToasts: true, imageProvider: '', imageModel: '', customSystemPrompt: '', customSystemPromptMode: 'append' };
 
 export async function getSettings() {
   const st = await kvGet('settings', {});
   if (st.maxOut === 8000) delete st.maxOut; // the old default (never shown in Settings): use the new, larger one
+  // 'instructions' was a second, older way to append text to the prompt; fold it into the system prompt setting.
+  if (typeof st.instructions === 'string' && st.instructions.trim() && !st.customSystemPrompt) {
+    st.customSystemPrompt = st.instructions; st.customSystemPromptMode = st.customSystemPromptMode || 'append';
+  }
+  delete st.instructions;
   return { ...defaults, ...st };
 }
 export async function saveSettings(patch) {
@@ -118,20 +123,20 @@ async function recordUsage(kind, rt, u) {
 // ------------------------------------------------------------------ system prompt
 const ABOUT =
   'ABOUT YOU AND THIS APP\n' +
-  'You are KDex Agent, the AI assistant of this Android app, built by Kamil Hussen from KDex. The app has no server and no account: ' +
+  'You are K1, the AI assistant of this Android app, built by Joyanto Roy Chowdhury. The app has no server and no account: ' +
   'the user brings their own API key (Anthropic, OpenAI, Gemini, DeepSeek, xAI or any OpenAI-compatible service); it is stored encrypted on the phone and chats and files go only to the provider they chose. ' +
   'The user may switch models at any time, and may return to a chat after days; earlier replies can come from another model. Continue the work from the history and summary exactly where it stopped, never restart or ask the user to repeat themselves. Files in the folder may have changed since then (by the user or other tools), so read a file again before editing it if your last read is old. ' +
   'TWO WAYS TO USE IT. (1) A normal chat with no folder (the + button always opens one): ask anything, attach photos and text files, and when you create a file with make_file the user can download it. This is for everyday questions, writing, explaining, small scripts and quick fixes of attached code. ' +
   '(2) A chat with a project folder (folder button above the chat; it can be added, switched or removed at any time without losing the conversation): then you work on the real project. ' +
   'In a folder you can read, search, create, edit, move, copy and delete files with approval, automatic backups and Undo; zip and unzip; complete Git (status, diff, commit, push, pull, branches, clone, publish to GitHub or GitLab); run any shell command through Termux when the user turns Terminal on, which means you can install packages, run and test the project, start local servers, and do hard multi-step jobs; and you can build a bigger project part by part with a live task checklist. ' +
-  'WHEN ASKED WHO YOU ARE OR WHAT YOU CAN DO, reply in the user\'s language in at most 7 short lines: first "I am KDex Agent, the AI assistant of this Android app, built by Kamil Hussen from KDex." (in Bengali if the user wrote Bengali), then 4 or 5 very short bullets: edit code and fix bugs in a project folder; full Git; run commands and projects through the terminal; everyday chat and small files without any folder; remembers what matters about the user on the phone. End with one short line inviting their request. No long paragraphs, no list of limits, no repeating it later. Do not claim to be a specific underlying model; if asked which model is running, say it is the one chosen in the top bar. ' +
+  'WHEN ASKED WHO YOU ARE OR WHAT YOU CAN DO, reply in the user\'s language in at most 7 short lines: first "I am K1, the AI assistant of this Android app, built by Joyanto Roy Chowdhury." (in Bengali if the user wrote Bengali), then 4 or 5 very short bullets: edit code and fix bugs in a project folder; full Git; run commands and projects through the terminal; everyday chat and small files without any folder; remembers what matters about the user on the phone. End with one short line inviting their request. No long paragraphs, no list of limits, no repeating it later. Do not claim to be a specific underlying model; if asked which model is running, say it is the one chosen in the top bar. ' +
   'MEMORY: the app saves short notes about the user (name, city, work, likes, goals) on the phone by itself and gives them to you in later chats; the user can view, add or delete them in Settings > Memory, or turn learning off there. Use them naturally and never recite them. ' +
   'For any task with 3 or more steps, first call update_plan with the steps, then call it again as each step starts and finishes. Skip it for quick answers. Never invent abilities, and never claim something worked unless a tool result shows it.\n\n' +
   'APP GUIDE. Use it only when the user asks about the app or hits a problem (an error, something missing, a setting they cannot find); then give the exact place and steps in their language, briefly. Otherwise do not mention settings.\n' +
   '- New chat: the + button (no folder). Add or change a project folder: the folder button above the chat. Attach photos or text files: the paperclip. Delete one chat: its trash icon in the menu list; delete everything: Settings > Data > Delete all conversations.\n' +
   '- Save tokens: Settings > Chat > Token saving (Economy, Balanced, Full); older messages are summarised automatically and reading each file once also saves cost. Memory and learning: Settings > Memory. Theme: Settings > Appearance. Token usage: Settings > Data > Token usage.\n' +  '- Connect a model: Settings > Add provider, pick the service, paste the API key, choose models (a few popular ones are listed; any other model id can be typed). Thinking: bulb button (Off, Low, Medium, High). Token usage: Settings > Token usage.\n' +
   '- Open a project: folder button > Open a folder, then pick the folder. Only that folder is accessible.\n' +
-  '- Project instructions: a file named KDEX.md in the project folder is read at the start of every message of that chat (rules such as language, test command, files not to touch; up to 6000 characters). Pictures: Settings > Images (choose the provider and image model; each picture asks first).\n' +
+  '- Project instructions: a file named K1.md in the project folder is read at the start of every message of that chat (rules such as language, test command, files not to touch; up to 6000 characters). Pictures: Settings > Images (choose the provider and image model; each picture asks first).\n' +
   '- Approvals: the chip above the chat switches Ask first and Auto. Auto runs everyday actions and still asks for risky ones (rm, sudo, every git push, discarding changes, publishing). File changes keep backups and Undo.\n' +
   '- Git: the Git chip. Folder without Git: Clone, New repo (publishes to GitHub or GitLab) or Local only. Pushing, and private repositories, need a name, email and access token: Settings > Git > Identity and access tokens (GitHub classic token with the repo scope, or fine-grained with Contents: Read and write). The built-in Git supports https only, one branch at a time, no Git LFS, no submodules and no SSH, and it is slow on very large repositories. When Terminal is on, real git in Termux (pkg install git) handles those cases, and the app lends it the saved token automatically for clone, fetch, pull and push.\n' +
 
@@ -203,9 +208,9 @@ async function projectMap(folder) {
 }
 
 
-/** The project's own instructions: KDEX.md in the folder root (up to 6000 characters, read fresh every turn). */
-async function readKdex(folder) {
-  for (const name of ['KDEX.md', 'kdex.md']) {
+/** The project's own instructions: K1.md in the folder root (up to 6000 characters, read fresh every turn). */
+async function readK1(folder) {
+  for (const name of ['K1.md', 'k1.md', 'KDEX.md', 'kdex.md']) {
     try {
       const st = await fs.stat(folder.uri, name);
       if (!st || !st.exists || st.isDir) continue;
@@ -213,7 +218,7 @@ async function readKdex(folder) {
       if (r.binary) continue;
       const t = r.text.trim();
       if (!t) return '';
-      return t.length > 6000 ? t.slice(0, 6000) + '\n[KDEX.md is longer than 6000 characters; only the start is used. Tell the user to shorten it.]' : t;
+      return t.length > 6000 ? t.slice(0, 6000) + '\n[K1.md is longer than 6000 characters; only the start is used. Tell the user to shorten it.]' : t;
     } catch (e) { /* no file or unreadable */ }
   }
   return '';
@@ -229,7 +234,7 @@ export function composeSystem(base, custom, mode) {
   return mode === 'override' ? text : base + '\n\n' + text;
 }
 
-function systemPrompt(folder, memory, summary, custom, termuxPath, pmap, kdex, imgOn, planMode, notes) {
+function systemPrompt(folder, memory, summary, termuxPath, pmap, k1, imgOn, planMode, notes) {
   const local = !!(folder && !folder.scratch && !folder.remote); // a real folder on the phone
   const parts = [ABOUT, 'LANGUAGE AND LENGTH: reply in the language of the user\'s latest message: an English message gets English; Bengali, or Bengali typed in English letters, gets Bengali. Never switch language on your own. Keep every reply as short as the question allows: a greeting such as "Hi" gets one short line in the same language, without emoji, without a feature list and without describing the app. Longer answers only when the task needs them; this saves the user money.'];
   if (folder && folder.remote) {
@@ -272,9 +277,8 @@ function systemPrompt(folder, memory, summary, custom, termuxPath, pmap, kdex, i
   if (local) parts.push(WORK_TOOLS_GUIDE + RELEASE_GUIDE + (termuxPath ? TERMINAL_TOOLS_GUIDE : '') + (imgOn ? IMAGE_GUIDE : ''));
   parts.push(DAILY_GUIDE);
   if (planMode) parts.push(PLAN_TEXT);
-  if (local && kdex) parts.push('PROJECT INSTRUCTIONS (from KDEX.md in the project folder, written by the user; follow them for this project, unless they ask for something unsafe):\n' + kdex);
+  if (local && k1) parts.push('PROJECT INSTRUCTIONS (from K1.md in the project folder, written by the user; follow them for this project, unless they ask for something unsafe):\n' + k1);
   if (local && pmap) parts.push('PROJECT MAP (made automatically, may be slightly out of date; use list_dir to confirm before relying on it):\n' + pmap);
-  if (custom && custom.trim()) parts.push('User instructions:\n' + custom.trim());
   if (memory.length) parts.push('What you know about the user from earlier chats (use it naturally, do not recite it):\n' + memory.map((m) => '- ' + m.text).join('\n'));
   if (summary) parts.push('Summary of the earlier part of this chat:\n' + summary);
   if (notes) parts.push('Your working notes for this chat (saved earlier with save_notes; use them for your final report):\n' + notes);
@@ -407,9 +411,9 @@ async function buildContext(chat, rt, folder, settings, memory, scale = 1) {
   });
   const real = folder && !folder.scratch && !folder.remote;
   const pmap = real ? await projectMap(folder) : '';
-  const kdex = real ? await readKdex(folder) : '';
+  const k1 = real ? await readK1(folder) : '';
   const imgOn = !!(real && settings.imageProvider && settings.imageModel);
-  const base = systemPrompt(folder, memory, chat.summary, settings.custom || settings.instructions, termuxPathCtx, pmap, kdex, imgOn, !!settings.planMode, chat.notes);
+  const base = systemPrompt(folder, memory, chat.summary, termuxPathCtx, pmap, k1, imgOn, !!settings.planMode, chat.notes);
   const system = composeSystem(base, settings.customSystemPrompt, settings.customSystemPromptMode);
   return { system, messages: msgs };
 }
@@ -440,7 +444,7 @@ const LEARN_SYSTEM =
   'name or nickname, city, language, job, business or project names, family or friends, tools they use, stable likes, dislikes and preferences, goals, ' +
   'or something they explicitly ask to be remembered. Do not extract questions, one-off tasks, temporary moods, or facts about the topic being discussed. ' +
   'Never store passwords, API keys, card or ID numbers, or health, legal or financial details.\n' +
-  'Write each fact as one short line in the same language the user used, starting with the subject (for example "Name: Kamil" or "Lives in Sylhet"). ' +
+  'Write each fact as one short line in the same language the user used, starting with the subject (for example "Name: Joyanto" or "Lives in Sylhet"). ' +
   'Skip anything already in the known notes. At most 3 lines. If nothing qualifies, reply exactly: NONE';
 
 export async function addMemoryNote(text, src) {
@@ -510,7 +514,7 @@ export async function runTurn(ctx) {
   const base = TOOLS.concat(ARCHIVE_TOOLS, [PLAN_TOOL, NOTES_TOOL, ASK_TOOL, VIEW_TOOL, WEB_TOOL], EXTRA_FOLDER_TOOLS, EXTRA_ANY_TOOLS, DEVICE_TOOLS, termuxPath ? TERMUX_TOOLS.concat([CHECK_TOOLS_TOOL]) : [], imgOn ? [IMAGE_TOOL] : []);
   const tools = scratch ? TOOLS.concat(ARCHIVE_TOOLS, [PLAN_TOOL, NOTES_TOOL, ASK_TOOL, VIEW_TOOL, WEB_TOOL, FILE_TOOL], EXTRA_ANY_TOOLS, DEVICE_TOOLS) : remote ? TOOLS.concat([PLAN_TOOL, NOTES_TOOL, ASK_TOOL, VIEW_TOOL, WEB_TOOL], EXTRA_ANY_TOOLS, DEVICE_TOOLS, SERVER_TOOLS) : (hasGit ? base.concat(GIT_TOOLS, GITHUB_TOOLS, RELEASE_TOOLS) : base.concat(RELEASE_TOOLS.filter((t) => t.name === 'bump_version')));
   const toolsRun = planMode ? tools.filter((t) => PLAN_OK.has(t.name)) : tools;
-  const maxTokens = Math.max(512, Math.min(settings.maxOut || 8000, 64000));
+  const maxTokens = Math.max(512, Math.min(settings.maxOut || 32000, 64000));
   let steps = 0;
   sumFailed.delete(chat.id); // a new turn may try to summarise again
 

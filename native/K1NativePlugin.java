@@ -1,4 +1,4 @@
-package com.kamildex.agent;
+package com.joyanto.k1agent;
 
 import android.app.Activity;
 import android.content.BroadcastReceiver;
@@ -72,19 +72,19 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 /**
- * Native helpers for KDex Agent:
+ * Native helpers for K1:
  *  - secure key storage (Android Keystore, AES-GCM)
  *  - streaming HTTP (no CORS, works for server-sent events)
  *  - folder access through the Storage Access Framework (the user picks a folder; nothing else is reachable)
  */
-@CapacitorPlugin(name = "KdexNative", permissions = {
+@CapacitorPlugin(name = "K1Native", permissions = {
         @Permission(strings = {"com.termux.permission.RUN_COMMAND"}, alias = "termux"),
         @Permission(strings = {"android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_EXTERNAL_STORAGE"}, alias = "storage")
 })
-public class KdexNativePlugin extends Plugin {
+public class K1NativePlugin extends Plugin {
 
-    private static final String KEY_ALIAS = "kdex_chat_key";
-    private static final String PREFS = "kdex_secure";
+    private static final String KEY_ALIAS = "k1_chat_key";
+    private static final String PREFS = "k1_secure";
     private static final int MAX_READ_BYTES = 1024 * 1024;
     private static final long MAX_BYTES_FILE = 64L * 1024 * 1024;
     private static final Set<String> SKIP_DIRS = new HashSet<>(Arrays.asList(
@@ -160,7 +160,7 @@ public class KdexNativePlugin extends Plugin {
         if (getPermissionState("termux") != PermissionState.GRANTED) { call.reject("Permission \"Run commands in Termux\" is not granted."); return; }
 
         final Context ctx = getContext();
-        final String action = "com.kamildex.agent.TERMUX_RESULT." + System.nanoTime();
+        final String action = "com.joyanto.k1agent.TERMUX_RESULT." + System.nanoTime();
         final Handler handler = new Handler(Looper.getMainLooper());
         final boolean[] done = {false};
 
@@ -315,7 +315,7 @@ public class KdexNativePlugin extends Plugin {
                 try {
                     android.content.ClipboardManager cm = (android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm == null) { call.reject("Clipboard is not available"); return; }
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("KDex Agent", text));
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("K1", text));
                     call.resolve();
                 } catch (Exception e) {
                     call.reject(String.valueOf(e.getMessage()));
@@ -333,7 +333,7 @@ public class KdexNativePlugin extends Plugin {
             Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
             i.putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour);
             i.putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute);
-            i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, call.getString("message", "KDex Agent reminder"));
+            i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, call.getString("message", "K1 reminder"));
             i.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true);
             getActivity().startActivity(i);
             call.resolve();
@@ -351,7 +351,7 @@ public class KdexNativePlugin extends Plugin {
             final int seconds = call.getInt("seconds", 60).intValue();
             Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_TIMER);
             i.putExtra(android.provider.AlarmClock.EXTRA_LENGTH, seconds);
-            i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, call.getString("message", "KDex Agent timer"));
+            i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, call.getString("message", "K1 timer"));
             i.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true);
             getActivity().startActivity(i);
             call.resolve();
@@ -708,7 +708,7 @@ public class KdexNativePlugin extends Plugin {
                     && getContext().checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
                 getActivity().requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 4102);
             }
-            Intent i = new Intent(getContext(), KdexWorkService.class);
+            Intent i = new Intent(getContext(), K1WorkService.class);
             i.putExtra("text", call.getString("text", "Working on your request"));
             if (Build.VERSION.SDK_INT >= 26) getContext().startForegroundService(i); else getContext().startService(i);
             workActive = true;
@@ -722,7 +722,7 @@ public class KdexNativePlugin extends Plugin {
     @PluginMethod
     public void workStop(PluginCall call) {
         workActive = false;
-        try { getContext().stopService(new Intent(getContext(), KdexWorkService.class)); } catch (Throwable t) { /* ignore */ }
+        try { getContext().stopService(new Intent(getContext(), K1WorkService.class)); } catch (Throwable t) { /* ignore */ }
         call.resolve();
     }
 
@@ -749,13 +749,13 @@ public class KdexNativePlugin extends Plugin {
                 android.app.NotificationManager nm = (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm != null) {
                     if (Build.VERSION.SDK_INT >= 26) {
-                        android.app.NotificationChannel ch = new android.app.NotificationChannel("kdex_done", "Work finished", android.app.NotificationManager.IMPORTANCE_DEFAULT);
-                        ch.setDescription("Tells you when KDex Agent has finished");
+                        android.app.NotificationChannel ch = new android.app.NotificationChannel("k1_done", "Work finished", android.app.NotificationManager.IMPORTANCE_DEFAULT);
+                        ch.setDescription("Tells you when K1 has finished");
                         nm.createNotificationChannel(ch);
                     }
                     PendingIntent pi = openChatIntent(1, call.getString("chatId", ""));
-                    android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(getContext(), "kdex_done") : new android.app.Notification.Builder(getContext());
-                    b.setContentTitle(ok ? "KDex Agent finished" : "KDex Agent needs you")
+                    android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(getContext(), "k1_done") : new android.app.Notification.Builder(getContext());
+                    b.setContentTitle(ok ? "K1 finished" : "K1 needs you")
                             .setContentText(call.getString("text", ok ? "Your request is done." : "Something went wrong. Open the app to see."))
                             .setSmallIcon(ok ? android.R.drawable.stat_notify_chat : android.R.drawable.stat_sys_warning).setAutoCancel(true);
                     if (pi != null) b.setContentIntent(pi);
@@ -775,7 +775,7 @@ public class KdexNativePlugin extends Plugin {
     private PendingIntent openChatIntent(int code, String chatId) {
         Intent open = getContext().getPackageManager().getLaunchIntentForPackage(getContext().getPackageName());
         if (open == null) return null;
-        if (chatId != null && chatId.length() > 0) open.putExtra("kdex_chat", chatId);
+        if (chatId != null && chatId.length() > 0) open.putExtra("k1_chat", chatId);
         return PendingIntent.getActivity(getContext(), code, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
@@ -787,13 +787,13 @@ public class KdexNativePlugin extends Plugin {
                 android.app.NotificationManager nm = (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm != null) {
                     if (Build.VERSION.SDK_INT >= 26) {
-                        android.app.NotificationChannel ch = new android.app.NotificationChannel("kdex_ask", "Needs your approval", android.app.NotificationManager.IMPORTANCE_HIGH);
-                        ch.setDescription("Tells you when KDex Agent is waiting for you to approve something");
+                        android.app.NotificationChannel ch = new android.app.NotificationChannel("k1_ask", "Needs your approval", android.app.NotificationManager.IMPORTANCE_HIGH);
+                        ch.setDescription("Tells you when K1 is waiting for you to approve something");
                         nm.createNotificationChannel(ch);
                     }
                     PendingIntent pi = openChatIntent(2, call.getString("chatId", ""));
-                    android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(getContext(), "kdex_ask") : new android.app.Notification.Builder(getContext());
-                    b.setContentTitle("KDex Agent needs your approval")
+                    android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(getContext(), "k1_ask") : new android.app.Notification.Builder(getContext());
+                    b.setContentTitle("K1 needs your approval")
                             .setContentText(call.getString("text", "A change is waiting for you."))
                             .setSmallIcon(android.R.drawable.stat_sys_warning).setAutoCancel(true);
                     if (pi != null) b.setContentIntent(pi);
@@ -808,8 +808,8 @@ public class KdexNativePlugin extends Plugin {
     private void consumeIntent(Intent it) {
         if (it == null) return;
         try {
-            String chat = it.getStringExtra("kdex_chat");
-            if (chat != null && chat.length() > 0) { pendingChat = chat; it.removeExtra("kdex_chat"); }
+            String chat = it.getStringExtra("k1_chat");
+            if (chat != null && chat.length() > 0) { pendingChat = chat; it.removeExtra("k1_chat"); }
             String act = it.getAction();
             if (Intent.ACTION_SEND.equals(act) || Intent.ACTION_SEND_MULTIPLE.equals(act)) {
                 pendingShare = readShare(it);
@@ -935,7 +935,7 @@ public class KdexNativePlugin extends Plugin {
                 String rel = call.getString("path", "");
                 args.put("dir", fileFor(root, rel).getAbsolutePath());
                 System.setProperty("user.home", new File(getContext().getFilesDir(), "jgit-home").getAbsolutePath());
-                Class<?> k = Class.forName("com.kamildex.agent.KdexGit");
+                Class<?> k = Class.forName("com.joyanto.k1agent.K1Git");
                 java.lang.reflect.Method m = k.getMethod("run", String.class, Map.class, String.class, java.util.function.Consumer.class);
                 java.util.function.Consumer<Object[]> sink = x -> {
                     try {
@@ -971,7 +971,7 @@ public class KdexNativePlugin extends Plugin {
         return sb.toString();
     }
 
-    /** Servers over SSH (files and commands). Runs in KdexRemote by reflection; if JSch is not in the build the app reports that servers are unavailable. */
+    /** Servers over SSH (files and commands). Runs in K1Remote by reflection; if JSch is not in the build the app reports that servers are unavailable. */
     @PluginMethod
     public void remoteRun(PluginCall call) {
         pool.execute(() -> {
@@ -983,7 +983,7 @@ public class KdexNativePlugin extends Plugin {
                     Iterator<String> keys = a.keys();
                     while (keys.hasNext()) { String k = keys.next(); args.put(k, a.isNull(k) ? "" : String.valueOf(a.get(k))); }
                 }
-                Class<?> k = Class.forName("com.kamildex.agent.KdexRemote");
+                Class<?> k = Class.forName("com.joyanto.k1agent.K1Remote");
                 java.lang.reflect.Method m = k.getMethod("run", String.class, Map.class);
                 Object r = m.invoke(null, op, args);
                 Object j = toJson(r);
@@ -1003,7 +1003,7 @@ public class KdexNativePlugin extends Plugin {
     @PluginMethod
     public void gitCancel(PluginCall call) {
         try {
-            Class<?> k = Class.forName("com.kamildex.agent.KdexGit");
+            Class<?> k = Class.forName("com.joyanto.k1agent.K1Git");
             k.getMethod("cancel", String.class).invoke(null, call.getString("id", ""));
         } catch (Throwable t) { /* nothing to cancel */ }
         call.resolve();

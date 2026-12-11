@@ -191,16 +191,16 @@ async function withGitToken(command, folder) {
   if (id.email) env.push('GIT_AUTHOR_EMAIL=' + shq(id.email), 'GIT_COMMITTER_EMAIL=' + shq(id.email));
   if (!token) return { command: (env.length ? 'export ' + env.join(' ') + '; ' : '') + command, secret: null, host };
   const user = /gitlab/.test(host) ? 'oauth2' : /bitbucket/.test(host) ? 'x-token-auth' : 'git';
-  const pre = 'mkdir -p "$HOME/.kdex" && printf \'%s\\n\' \'#!/bin/sh\' \'case "$1" in Username*) echo "$KDEX_GIT_USER";; *) echo "$KDEX_GIT_TOKEN";; esac\' > "$HOME/.kdex/askpass" && chmod 700 "$HOME/.kdex/askpass"; ' +
+  const pre = 'mkdir -p "$HOME/.k1" && printf \'%s\\n\' \'#!/bin/sh\' \'case "$1" in Username*) echo "$K1_GIT_USER";; *) echo "$K1_GIT_TOKEN";; esac\' > "$HOME/.k1/askpass" && chmod 700 "$HOME/.k1/askpass"; ' +
     // the token lives only inside this git wrapper, so no other command in the chain can read it
     (env.length ? 'export ' + env.join(' ') + '; ' : '') +
-    'git() { GIT_ASKPASS="$HOME/.kdex/askpass" GIT_TERMINAL_PROMPT=0 KDEX_GIT_USER=' + shq(user) + ' KDEX_GIT_TOKEN=' + shq(token) + ' command git "$@"; }; ';
+    'git() { GIT_ASKPASS="$HOME/.k1/askpass" GIT_TERMINAL_PROMPT=0 K1_GIT_USER=' + shq(user) + ' K1_GIT_TOKEN=' + shq(token) + ' command git "$@"; }; ';
   return { command: pre + command, secret: token, host };
 }
 
 /** Stop a command started by runTermux: kills it and everything it started (best effort). */
 function killTagged(tag) {
-  const pat = tag.replace(/^(kdex-run-)(.)/, '$1[$2]'); // the bracket keeps this very command from matching itself
+  const pat = tag.replace(/^(k1-run-)(.)/, '$1[$2]'); // the bracket keeps this very command from matching itself
   const script = 'kt(){ for c in $(pgrep -P "$1"); do kt "$c"; done; kill -TERM "$1" 2>/dev/null; }; for p in $(pgrep -f ' + shq(pat) + '); do kt "$p"; done; true';
   return Termux.run(script, undefined, 15000).catch(() => {});
 }
@@ -232,7 +232,7 @@ export async function runTermux(args, folder, signal) {
   const cwd = await workdir(args, folder);
   const secs = Math.max(5, Math.min(600, parseInt(args.timeout_seconds, 10) || 120));
   const w = await withGitToken(original, folder);
-  const tag = 'kdex-run-' + Math.random().toString(36).slice(2, 10);
+  const tag = 'k1-run-' + Math.random().toString(36).slice(2, 10);
   let onAbort;
   const stopped = new Promise((_, rej) => {
     if (!signal) return;
@@ -289,7 +289,7 @@ export function isAllowed(command, allow) {
 // ---------------------------------------------------------------- background jobs
 const sq = (v) => "'" + String(v).replace(/'/g, "'\\''") + "'";
 const jobName = (n) => { const v = String(n || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40); if (!v) throw new Error('A job name (letters, digits, - and _) is required.'); return v; };
-const JOBDIR = '"$HOME/.kdex/jobs"';
+const JOBDIR = '"$HOME/.k1/jobs"';
 const ALIVE = 'alive() { kill -0 "$1" 2>/dev/null && ! grep -q "^State:[[:space:]]*Z" "/proc/$1/status" 2>/dev/null; }; ';
 
 export async function previewJob(args, folder) {
@@ -339,7 +339,7 @@ const EGRESS = new RegExp([
   '\\b(curl|wget|http|httpie)\\b[^\\n;|&]*(\\s-d\\b|\\s-F\\b|\\s-T\\b|--data\\S*|--form\\b|--upload-file|--post-\\S+|--body-\\S+|\\s-X\\s*(POST|PUT|PATCH|DELETE)|--method|\\s-H\\s*["\']?Authorization)',
   '\\b(curl|wget)\\b[^\\n;|&]*(\\$\\(|`)',
   '\\b(nc|ncat|netcat|socat|telnet|ftp|sftp|rsync|scp)\\b',
-  'KDEX_GIT|\\.kdex/askpass|\\.git-credentials|\\.netrc',
+  'K1_GIT|\\.k1/askpass|\\.git-credentials|\\.netrc',
   '\\b(requests|httpx|aiohttp)\\.(post|put|patch|delete|request)\\b|urllib\\.request|http\\.client|\\bsocket\\.|net\\.connect|fetch\\([^)]*method',
 ].join('|'), 'i');
 export function isRiskyCommand(command, remote) { const c = String(command || ''); return DANGER.test(c) || RISKY.test(c) || EGRESS.test(c) || SECRET_READ.test(c) || !!(remote && SERVER_RISKY.test(c)); }

@@ -35,7 +35,7 @@ export async function repoOf(folder) {
 }
 
 function baseHeaders(token) {
-  const h = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'KDex-Agent' };
+  const h = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'K1' };
   if (token) h.Authorization = 'Bearer ' + token;
   return h;
 }
@@ -67,7 +67,7 @@ async function jobLog(repoBase, jobId, token, signal) {
   const r = await httpRaw({ url: 'https://api.github.com' + repoBase + '/actions/jobs/' + jobId + '/logs', method: 'GET', headers: baseHeaders(token), noRedirect: true, signal });
   if ([301, 302, 303, 307, 308].includes(r.status) && r.headers.location) {
     for await (const c of r.chunks) { void c; break; }
-    const r2 = await httpRaw({ url: r.headers.location, method: 'GET', headers: { 'User-Agent': 'KDex-Agent' }, noRedirect: true, signal });
+    const r2 = await httpRaw({ url: r.headers.location, method: 'GET', headers: { 'User-Agent': 'K1' }, noRedirect: true, signal });
     if (r2.status >= 400) throw new Error('The log could not be downloaded (error ' + r2.status + '). Logs expire after some days.');
     return readAll(r2, 6000000);
   }

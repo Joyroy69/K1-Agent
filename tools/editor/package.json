@@ -1,5 +1,5 @@
 {
-  "name": "kdex-editor-bundle",
+  "name": "k1-editor-bundle",
   "private": true,
   "description": "Build recipe for www/vendor/codemirror.min.js (the code editor). Not part of the app build.",
   "scripts": { "build": "node build.mjs" },

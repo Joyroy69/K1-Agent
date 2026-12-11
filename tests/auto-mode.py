@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright
-HOOK="window.__calls=[];window.__kdexTermux=async(o)=>{window.__calls.push(o.command);return {stdout:'a.txt\\n',stderr:'',exitCode:0};};"
+HOOK="window.__calls=[];window.__k1Termux=async(o)=>{window.__calls.push(o.command);return {stdout:'a.txt\\n',stderr:'',exitCode:0};};"
 def idle(pg): pg.wait_for_function("document.querySelector('#stopBtn').classList.contains('hidden')",timeout=10000); pg.wait_for_timeout(250)
 with sync_playwright() as p:
     b=p.chromium.launch()

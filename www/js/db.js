@@ -1,4 +1,5 @@
 // Tiny IndexedDB wrapper. Everything is stored on the phone.
+// Deliberately unchanged: renaming the database would hide every chat and setting from earlier installs.
 const NAME = 'kdex-agent';
 const VERSION = 2;
 let dbp = null;

@@ -1,6 +1,6 @@
 {
-  "appId": "com.kamildex.agent",
-  "appName": "KDex Agent",
+  "appId": "com.joyanto.k1agent",
+  "appName": "K1",
   "webDir": "www",
   "android": {
     "allowMixedContent": false
@@ -8,7 +8,7 @@
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 0,
-      "backgroundColor": "#D6334F",
+      "backgroundColor": "#0b0b0d",
       "androidScaleType": "CENTER_INSIDE",
       "showSpinner": false
     }

@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright
-HOOK="window.__kdexTermux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
+HOOK="window.__k1Termux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
 def idle(pg): pg.wait_for_function("document.querySelector('#stopBtn').classList.contains('hidden')",timeout=12000); pg.wait_for_timeout(300)
 with sync_playwright() as p:
     b=p.chromium.launch()
@@ -17,5 +17,5 @@ with sync_playwright() as p:
             with pg.expect_download(timeout=5000) as d: pg.click('[data-tool=getfile]')
             print(mode,'download:',d.value.suggested_filename, open(d.value.path()).read().strip())
         except Exception as e: print(mode,'download FAILED',str(e)[:80])
-        sys_ok=any('built by Kamil Hussen from KDex' in r and 'make_file' in r for r in reqs); print(mode,'system prompt has identity + make_file:',sys_ok,'| tools sent:', 'make_file' in ' '.join(reqs),'| errs',errs)
+        sys_ok=any('built by Joyanto Roy Chowdhury' in r and 'make_file' in r for r in reqs); print(mode,'system prompt has identity + make_file:',sys_ok,'| tools sent:', 'make_file' in ' '.join(reqs),'| errs',errs)
     b.close()

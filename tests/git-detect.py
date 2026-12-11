@@ -6,7 +6,7 @@ with sync_playwright() as p:
         pg.on('pageerror',lambda e: logs.append(str(e)))
         pg.goto('http://127.0.0.1:4011/'); pg.wait_for_timeout(500)
         pr=pg.evaluate("""async()=>{const g=await import('/js/git.js');
-          const a=g.parseRemote('git@github.com:kamil/app.git'), c=g.parseRemote('https://tok@github.com/kamil/app.git'), d=g.parseRemote('ssh://git@gitlab.com/x/y.git');
+          const a=g.parseRemote('git@github.com:joyanto/app.git'), c=g.parseRemote('https://tok@github.com/kamil/app.git'), d=g.parseRemote('ssh://git@gitlab.com/x/y.git');
           const r=g.explainRefusal('GH013 Repository rule violations found for refs/heads/main. Push cannot contain secrets',['Push cannot contain secrets','Stripe API Key','path: a.py:3','https://github.com/u/r/security/secret-scanning/unblock-secret/abc']);
           return [a,c,d,r]}""")
         print(mode,'parse:',pr[0]['protocol'],pr[0]['https'],'|',pr[1]['https'],'|',pr[2]['https']); print('refusal:',pr[3])
@@ -17,7 +17,7 @@ with sync_playwright() as p:
         print(mode,'repo card:',pg.inner_text('.card.repo').replace('\n',' | ')[:300])
         pg.screenshot(path=f'shots/detect-{mode}.png')
         # SSH remote -> fix
-        pg.click('#gRemote'); pg.wait_for_timeout(300); pg.fill('#dlgInput','git@github.com:kamil/app.git'); pg.click('#dlgYes'); pg.wait_for_timeout(2500)
+        pg.click('#gRemote'); pg.wait_for_timeout(300); pg.fill('#dlgInput','git@github.com:joyanto/app.git'); pg.click('#dlgYes'); pg.wait_for_timeout(2500)
         pg.click('[data-tab=remote]'); pg.wait_for_selector('[data-fix]',timeout=15000)
         print(mode,'issues:',[e.inner_text()[:60] for e in pg.query_selector_all('.warnbar')])
         pg.click('[data-fix]'); pg.wait_for_timeout(2500); pg.click('[data-tab=remote]'); pg.wait_for_timeout(1500)

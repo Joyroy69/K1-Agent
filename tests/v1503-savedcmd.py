@@ -1,7 +1,7 @@
 # Saved commands show a short status with Show output; git in Termux gets the project folder added to safe.directory once.
 from playwright.sync_api import sync_playwright
 STDERR = "fatal: detected dubious ownership in repository at '/storage/emulated/0/Bitget/Ff'\\nTo add an exception for this directory, call:\\n\\n\\tgit config --global --add safe.directory /storage/emulated/0/Bitget/Ff"
-HOOK = ("window.__calls=[];window.__kdexTermux=async(o)=>{window.__calls.push(o.command);"
+HOOK = ("window.__calls=[];window.__k1Termux=async(o)=>{window.__calls.push(o.command);"
         "if(/git status/.test(o.command)&&!/safe\\.directory/.test(o.command)) return {stdout:'',stderr:\"" + STDERR + "\",exitCode:128};"
         "if(/echo hello/.test(o.command)) return {stdout:'hello\\n',stderr:'',exitCode:0};"
         "return {stdout:'',stderr:'',exitCode:0};};")

@@ -1,4 +1,4 @@
-package com.kamildex.agent;
+package com.joyanto.k1agent;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -13,8 +13,8 @@ import android.os.IBinder;
 import android.os.PowerManager;
 
 /** Keeps the app alive while the agent works, so Android does not stop it when the screen turns off. */
-public class KdexWorkService extends Service {
-    private static final String CHANNEL = "kdex_work";
+public class K1WorkService extends Service {
+    private static final String CHANNEL = "k1_work";
     private static final int NOTE_ID = 4101;
     private PowerManager.WakeLock lock;
 
@@ -24,13 +24,13 @@ public class KdexWorkService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && nm != null) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Agent work", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("Shown while KDex Agent is working");
+            ch.setDescription("Shown while K1 is working");
             nm.createNotificationChannel(ch);
         }
         Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
         PendingIntent pi = open == null ? null : PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
-        b.setContentTitle("KDex Agent is working").setContentText(text).setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true);
+        b.setContentTitle("K1 is working").setContentText(text).setSmallIcon(android.R.drawable.stat_notify_sync).setOngoing(true);
         if (pi != null) b.setContentIntent(pi);
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
@@ -38,7 +38,7 @@ public class KdexWorkService extends Service {
         if (lock == null) {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
-                lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kdex:work");
+                lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "k1:work");
                 lock.acquire(2 * 60 * 60 * 1000L); // never longer than two hours
             }
         }

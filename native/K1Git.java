@@ -1,4 +1,4 @@
-package com.kamildex.agent;
+package com.joyanto.k1agent;
 
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.MergeResult;
@@ -25,10 +25,10 @@ import java.util.function.Consumer;
 
 /**
  * Fast Git for real folders, built on JGit. It has no Android dependencies, so it is compiled and tested on a normal JVM.
- * KdexNativePlugin calls {@link #run} by reflection; if this class or JGit is missing the app falls back to its JavaScript Git.
+ * K1NativePlugin calls {@link #run} by reflection; if this class or JGit is missing the app falls back to its JavaScript Git.
  * Arguments come in as strings; results are Maps, Lists, Strings, Numbers and Booleans only.
  */
-public class KdexGit {
+public class K1Git {
     private static final Map<String, Boolean> CANCELLED = new ConcurrentHashMap<>();
 
     /** Protocol v0 works with every host; JGit's default (v2) is not needed for push, fetch and clone here. */

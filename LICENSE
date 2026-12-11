@@ -1,14 +1,14 @@
-KDex Agent License (Source-Available) - Version 1.0
+K1 License (Source-Available) - Version 1.0
 
-Copyright (c) 2026 Kamil Hussen (KDex). All rights reserved, except for the
+Copyright (c) 2026 Joyanto Roy Chowdhury. All rights reserved, except for the
 permissions granted below.
 
-Official Repository: https://github.com/kamilhussen24/KDex-Agent
+Official Repository: https://github.com/joyroy69/K1-Agent
 
 1. DEFINITIONS
-"Software" means KDex Agent: the source code, build scripts, documentation,
+"Software" means K1: the source code, build scripts, documentation,
 images, icons and logo in the Official Repository, and every compiled form of
-them (for example an APK or AAB). "Licensor" means Kamil Hussen (KDex).
+them (for example an APK or AAB). "Licensor" means Joyanto Roy Chowdhury.
 "You" means the person using the Software. "Official Release" means a build
 published by the Licensor in the Releases section of the Official Repository.
 "Derivative" means any modified, adapted or renamed version of the Software,
@@ -37,7 +37,7 @@ You may, free of charge:
   c) Sell, rent, sublicense, host as a service, or otherwise earn money from
      the Software itself or from a Derivative, or include it in a commercial
      product. (Using the app as a tool in your own work is allowed; see 2(b).)
-  d) Use the names "KDex", "KDex Agent" or the logo and icons to identify
+  d) Use the name "K1" or the logo and icons to identify
      another product, or in a way that suggests the Licensor endorses it.
   e) Use the Software in a way that breaks the law or the rights of others.
 
@@ -84,4 +84,4 @@ enforced, the rest stays in force. Not enforcing a right is not giving it up.
 
 11. PERMISSIONS BEYOND THIS LICENSE
 To ask for permission for something this License does not allow, open an issue
-in the Official Repository or contact the Licensor through https://kamildex.com
+in the Official Repository or contact the Licensor through the repository issues

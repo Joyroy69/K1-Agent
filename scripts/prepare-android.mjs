@@ -15,22 +15,22 @@ const vm = /^(\d+)\.(\d+)\.(\d+)/.exec(versionName);
 const fromVersion = vm ? Number(vm[1]) * 1000000 + Number(vm[2]) * 1000 + Number(vm[3]) : 1;
 const versionCode = Number(process.env.APP_VERSION_CODE || fromVersion);
 const res = path.join(android, 'app/src/main/res');
-const javaDir = path.join(android, 'app/src/main/java/com/kamildex/agent');
+const javaDir = path.join(android, 'app/src/main/java/com/joyanto/k1agent');
 const read = (p) => fs.readFileSync(p, 'utf8');
 const write = (p, t) => fs.writeFileSync(p, t);
 
 // 1. native plugin + MainActivity
 fs.mkdirSync(javaDir, { recursive: true });
-fs.copyFileSync(path.join(root, 'native/KdexNativePlugin.java'), path.join(javaDir, 'KdexNativePlugin.java'));
-fs.copyFileSync(path.join(root, 'native/KdexWorkService.java'), path.join(javaDir, 'KdexWorkService.java'));
-// Fast native Git (JGit). Set KDEX_JGIT=0 to build without it; the app then uses its JavaScript Git.
-const useJgit = process.env.KDEX_JGIT !== '0';
-if (useJgit) fs.copyFileSync(path.join(root, 'native/KdexGit.java'), path.join(javaDir, 'KdexGit.java'));
-// Servers over SSH (files and commands), built on JSch. Set KDEX_REMOTE=0 to build without it.
-const useRemote = process.env.KDEX_REMOTE !== '0';
-if (useRemote) fs.copyFileSync(path.join(root, 'native/KdexRemote.java'), path.join(javaDir, 'KdexRemote.java'));
+fs.copyFileSync(path.join(root, 'native/K1NativePlugin.java'), path.join(javaDir, 'K1NativePlugin.java'));
+fs.copyFileSync(path.join(root, 'native/K1WorkService.java'), path.join(javaDir, 'K1WorkService.java'));
+// Fast native Git (JGit). Set K1_JGIT=0 to build without it; the app then uses its JavaScript Git.
+const useJgit = process.env.K1_JGIT !== '0';
+if (useJgit) fs.copyFileSync(path.join(root, 'native/K1Git.java'), path.join(javaDir, 'K1Git.java'));
+// Servers over SSH (files and commands), built on JSch. Set K1_REMOTE=0 to build without it.
+const useRemote = process.env.K1_REMOTE !== '0';
+if (useRemote) fs.copyFileSync(path.join(root, 'native/K1Remote.java'), path.join(javaDir, 'K1Remote.java'));
 write(path.join(javaDir, 'MainActivity.java'),
-`package com.kamildex.agent;
+`package com.joyanto.k1agent;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
@@ -38,7 +38,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(KdexNativePlugin.class);
+        registerPlugin(K1NativePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
@@ -66,15 +66,15 @@ for (const dir of fs.readdirSync(res)) {
 // Android 12+ draws windowSplashScreenAnimatedIcon inside a circle, so the logo has its own padding (splash-logo.png).
 fs.mkdirSync(path.join(res, 'values-night'), { recursive: true });
 fs.mkdirSync(path.join(res, 'drawable-nodpi'), { recursive: true });
-fs.copyFileSync(path.join(icons, 'splash-logo.png'), path.join(res, 'drawable-nodpi', 'kdex_splash_logo.png'));
-write(path.join(res, 'values/kdex_splash_colors.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="kdex_splash_bg">#FFFFFF</color>\n</resources>\n');
-write(path.join(res, 'values-night/kdex_splash_colors.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="kdex_splash_bg">#121214</color>\n</resources>\n');
-write(path.join(res, 'drawable/kdex_splash.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n    <item android:drawable="@color/kdex_splash_bg" />\n    <item android:width="240dp" android:height="240dp" android:gravity="center">\n        <bitmap android:src="@drawable/kdex_splash_logo" android:gravity="fill" />\n    </item>\n</layer-list>\n');
+fs.copyFileSync(path.join(icons, 'splash-logo.png'), path.join(res, 'drawable-nodpi', 'k1_splash_logo.png'));
+write(path.join(res, 'values/k1_splash_colors.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="k1_splash_bg">#0b0b0d</color>\n</resources>\n');
+write(path.join(res, 'values-night/k1_splash_colors.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="k1_splash_bg">#121214</color>\n</resources>\n');
+write(path.join(res, 'drawable/k1_splash.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n    <item android:drawable="@color/k1_splash_bg" />\n    <item android:width="240dp" android:height="240dp" android:gravity="center">\n        <bitmap android:src="@drawable/k1_splash_logo" android:gravity="fill" />\n    </item>\n</layer-list>\n');
 const stylesFile = path.join(res, 'values/styles.xml');
 let st = read(stylesFile);
-if (!st.includes('kdex_splash')) {
+if (!st.includes('k1_splash')) {
   st = st.replace(/(<style name="AppTheme\.NoActionBarLaunch"[^>]*>)([\s\S]*?)(<\/style>)/, (m0, a, body, z) =>
-    a + '\n        <item name="android:background">@drawable/kdex_splash</item>\n        <item name="windowSplashScreenBackground">@color/kdex_splash_bg</item>\n        <item name="windowSplashScreenAnimatedIcon">@drawable/kdex_splash_logo</item>\n    ' + z);
+    a + '\n        <item name="android:background">@drawable/k1_splash</item>\n        <item name="windowSplashScreenBackground">@color/k1_splash_bg</item>\n        <item name="windowSplashScreenAnimatedIcon">@drawable/k1_splash_logo</item>\n    ' + z);
   write(stylesFile, st);
   console.log(st.includes('windowSplashScreenAnimatedIcon') ? 'Splash theme patched' : 'WARNING: splash theme not patched');
 }
@@ -111,22 +111,22 @@ if (!m.includes('android.intent.action.SEND"')) {
     '            <intent-filter>\n                <action android:name="' + a + '" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <data android:mimeType="text/*" />\n                <data android:mimeType="application/*" />\n            </intent-filter>\n').join('');
   m = m.replace('</activity>', filters + '        </activity>');
 }
-if (!m.includes('KdexWorkService')) m = m.replace('</application>', '    <service android:name=".KdexWorkService" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>');
+if (!m.includes('K1WorkService')) m = m.replace('</application>', '    <service android:name=".K1WorkService" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>');
 write(mf, m);
 
 // 5. gradle: version + optional release signing
 const gf = path.join(android, 'app/build.gradle');
 let g = read(gf);
 g = g.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`).replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
-if (process.env.KDEX_KEYSTORE) {
+if (process.env.K1_KEYSTORE) {
   if (!g.includes('signingConfigs')) {
     g = g.replace('    buildTypes {',
 `    signingConfigs {
         release {
-            storeFile file(System.getenv("KDEX_KEYSTORE"))
-            storePassword System.getenv("KDEX_KEYSTORE_PASSWORD")
-            keyAlias System.getenv("KDEX_KEY_ALIAS")
-            keyPassword System.getenv("KDEX_KEY_PASSWORD")
+            storeFile file(System.getenv("K1_KEYSTORE"))
+            storePassword System.getenv("K1_KEYSTORE_PASSWORD")
+            keyAlias System.getenv("K1_KEY_ALIAS")
+            keyPassword System.getenv("K1_KEY_PASSWORD")
         }
     }
     buildTypes {`);
@@ -149,4 +149,4 @@ if (useJgit || useRemote) {
 }
 
 console.log(`JGit ${useJgit ? 'on' : 'off'}, servers ${useRemote ? 'on' : 'off'}`);
-console.log(`Prepared Android project: version ${versionName} (${versionCode}), ${splashCount} splash files, signing ${process.env.KDEX_KEYSTORE ? 'on' : 'off'}`);
+console.log(`Prepared Android project: version ${versionName} (${versionCode}), ${splashCount} splash files, signing ${process.env.K1_KEYSTORE ? 'on' : 'off'}`);

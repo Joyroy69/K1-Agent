@@ -1,6 +1,6 @@
 // Servers over SSH: files (SFTP) and commands. A server is saved as a folder with { remote: true, host, port, user, auth, root, fingerprint };
 // its password or key lives in the phone's secure storage. Folder paths look like ssh://<id>, and every fs.* call on them lands here.
-// On Android the work is done by the native plugin (KdexRemote.java, JSch). In a browser a small in-memory server stands in, for tests.
+// On Android the work is done by the native plugin (K1Remote.java, JSch). In a browser a small in-memory server stands in, for tests.
 import { kvGet } from './db.js';
 
 export const isRemoteUri = (u) => String(u || '').startsWith('ssh://');
@@ -89,7 +89,7 @@ export async function remoteRead(uri, path, { onProgress, signal } = {}) {
 export async function remoteWrite(uri, path, data, { onProgress, signal } = {}) {
   // A big upload goes to a temp file first and replaces the real file only when it is complete, so a lost connection never leaves a half-written file.
   const safe = data.length > CHUNK;
-  const target = safe ? path + '.kdex-part' : path;
+  const target = safe ? path + '.k1-part' : path;
   let sent = 0;
   try {
     do {

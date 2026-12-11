@@ -1,8 +1,8 @@
-# KDex Agent - Privacy Policy
+# K1 - Privacy Policy
 
 Last updated: 2026-11-12
 
-KDex Agent is an Android app that can work inside a folder you choose. It has no server, no user accounts, no analytics and no advertising. The developer does not receive your data.
+K1 is an Android app that can work inside a folder you choose. It has no server, no user accounts, no analytics and no advertising. The developer does not receive your data.
 
 ## What stays on your phone
 - Your chats, memory notes, settings, usage numbers, file backups and the diagnostics log are stored only on your device.
@@ -35,4 +35,4 @@ The app is not directed to children under 13.
 If this policy changes, the new version is published in the repository and the date above is updated.
 
 ## Contact
-KDex - https://kamildex.com, support@kamildex.com, or open an issue at https://github.com/kamilhussen24/KDex-Agent/issues (do not post keys or private data).
+K1 - open an issue at https://github.com/joyroy69/K1-Agent/issues (do not post keys or private data).

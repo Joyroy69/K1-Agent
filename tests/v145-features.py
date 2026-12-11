@@ -52,10 +52,10 @@ with sync_playwright() as p:
       await N.fs.writeText(f.uri,'package.json',JSON.stringify({name:'demo',scripts:{test:'node t.js',lint:'eslint .'}}));
       await N.fs.writeText(f.uri,'src/util.js','export function add(a,b){return a+b}\\nexport const mul = (a,b) => a*b;\\nclass Box {}\\n');
       await N.fs.writeText(f.uri,'tools/run.py','def main():\\n    pass\\nclass Runner:\\n    pass\\n');
-      await N.fs.writeText(f.uri,'KDEX.md','Always answer in English.\\nRun tests with npm test.\\n')}""",f)
+      await N.fs.writeText(f.uri,'K1.md','Always answer in English.\\nRun tests with npm test.\\n')}""",f)
     say(pg,'v145map'); idle(pg); t=[l for l in alltext(pg).split('\n') if l.startswith('MAP')]; print('map:',t[0][:420] if t else 'NONE')
     say(pg,'v145chk'); idle(pg); t=[l for l in alltext(pg).split('\n') if l.startswith('CHK')]; print('checks:',t[0][:330] if t else 'NONE')
-    say(pg,'v145kdex'); idle(pg); print('kdex:',[l for l in alltext(pg).split('\n') if l.startswith('SYS')])
+    say(pg,'v145k1'); idle(pg); print('k1:',[l for l in alltext(pg).split('\n') if l.startswith('SYS')])
     # ---- loop guard
     say(pg,'v145loop'); idle(pg); lt=alltext(pg); print('loop stopped:', 'going in circles' in lt, '| calc cards:',pg.locator('.tool .nm',has_text='calculate').count())
     # ---- two changes -> undo-all bar

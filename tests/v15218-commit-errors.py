@@ -3,7 +3,7 @@ import sys, subprocess, shutil, time, os
 ok=True
 def chk(c,m):
     global ok; print(('PASS ' if c else 'FAIL ')+m); ok=ok and c
-shutil.rmtree('/tmp/wwwt',ignore_errors=True); shutil.copytree('/home/claude/kdex-android/www','/tmp/wwwt')
+shutil.rmtree('/tmp/wwwt',ignore_errors=True); shutil.copytree('/home/claude/k1-android/www','/tmp/wwwt')
 with open('/tmp/wwwt/js/main.js','a') as f: f.write("\nwindow.__t={draftMessage,explainGitError};\n")
 with open('/tmp/wwwt/js/git.js','a') as f: f.write("\nexport { nice as __nice };\n")
 srv=subprocess.Popen(['python3','-m','http.server','4013'],cwd='/tmp/wwwt',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(1)

@@ -31,7 +31,7 @@ with sync_playwright() as p:
     pg.evaluate("""async(f)=>{const N=await import('./js/native.js');const G=await import('./js/git.js');
       await N.fs.writeText(f.uri,'a.txt','x\\n');
       await G.saveGitSettings({name:'T',email:'t@example.com'});
-      await G.init(f,'https://github.com/kamil/demo.git');
+      await G.init(f,'https://github.com/joyanto/demo.git');
       const ch=await G.status(f); await G.commit(f,'init',undefined,ch);}""", f)
     r1 = pg.evaluate("""async(f)=>{const C=await import('./js/ci.js');await C.watchBuild(f,'abc123','');return C.getBuild()}""", f)
     print('no workflow ->', r1)

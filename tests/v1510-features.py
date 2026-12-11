@@ -1,6 +1,6 @@
 # v1.51.0: Plan mode, message while the task runs, checks after edits, find_symbol.
 from playwright.sync_api import sync_playwright
-HOOK = ("window.__calls=[];window.__kdexTermux=(o)=>{window.__calls.push(o.command);"
+HOOK = ("window.__calls=[];window.__k1Termux=(o)=>{window.__calls.push(o.command);"
         "if(/node --check/.test(o.command)) return Promise.resolve({stdout:'',stderr:\"chk.js:1 SyntaxError: bad\",exitCode:1});"
         "return Promise.resolve({stdout:'',stderr:'',exitCode:0});};")
 SYM = """async()=>{

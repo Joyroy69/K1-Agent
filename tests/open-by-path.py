@@ -10,7 +10,7 @@ with sync_playwright() as p:
         pg.click('#pPath'); pg.wait_for_selector('#opPath')
         pg.fill('#opPath', '/storage/emulated/0/missing/folder'); pg.wait_for_timeout(700); m1 = pg.inner_text('#opMsg')
         pg.fill('#opPath', '/storage/emulated/0/notes.txt'); pg.wait_for_timeout(700); m2 = pg.inner_text('#opMsg')
-        pg.fill('#opPath', '/storage/emulated/0/Venter/HopWeb/Projects/KDex-Agent'); pg.wait_for_timeout(700); m3 = pg.inner_text('#opMsg')
+        pg.fill('#opPath', '/storage/emulated/0/Venter/HopWeb/Projects/K1'); pg.wait_for_timeout(700); m3 = pg.inner_text('#opMsg')
         print(mode, '| missing ->', m1, '| file ->', m2, '| good ->', m3)
         assert 'No such' in m1 and 'file, not a folder' in m2 and 'Folder found' in m3
         pg.screenshot(path=f'shots/open-path-{mode}.png')

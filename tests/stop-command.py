@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright
-HOOK="window.__calls=[];window.__kdexTermux=(o)=>{window.__calls.push(o.command); if(/^ls/.test(o.command)) return new Promise(()=>{}); return Promise.resolve({stdout:'',stderr:'',exitCode:0});};"
+HOOK="window.__calls=[];window.__k1Termux=(o)=>{window.__calls.push(o.command); if(/^ls/.test(o.command)) return new Promise(()=>{}); return Promise.resolve({stdout:'',stderr:'',exitCode:0});};"
 with sync_playwright() as p:
     b=p.chromium.launch()
     for mode in ('light','dark'):

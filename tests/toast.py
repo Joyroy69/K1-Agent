@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright
-msgs = ['Copied', 'Cannot push: no connection', 'Nothing left to commit.', 'Git repository found · main · github.com/kamilhussen24/KDex-Agent', 'Using KDex-Agent in this chat', 'Could not save the file: permission denied by Android', 'Remote added: https://github.com/kamilhussen24/some-very-long-repository-name-for-testing-purposes/tree/main/folder/file.txt']
+msgs = ['Copied', 'Cannot push: no connection', 'Nothing left to commit.', 'Git repository found · main · github.com/joyroy69/K1-Agent', 'Using K1 in this chat', 'Could not save the file: permission denied by Android', 'Remote added: https://github.com/kamilhussen24/some-very-long-repository-name-for-testing-purposes/tree/main/folder/file.txt']
 with sync_playwright() as p:
     b = p.chromium.launch()
     for mode in ('light', 'dark'):

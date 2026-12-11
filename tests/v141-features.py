@@ -19,7 +19,7 @@ with sync_playwright() as p:
         pg.on('pageerror',lambda e: errs.append(str(e))); pg.on('request',lambda r: reqs.append(r.post_data or '') if 'chat/completions' in r.url else None)
         pg.route('https://docs.example.com/**', lambda r: r.fulfill(status=200, headers={'content-type':'text/html; charset=utf-8','access-control-allow-origin':'*'}, body=HTML))
         pg.route('https://gone.example.com/**', lambda r: r.fulfill(status=404, headers={'access-control-allow-origin':'*'}, body='nope'))
-        pg.add_init_script("window.__kdexTermux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});")
+        pg.add_init_script("window.__k1Termux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});")
         pg.goto('http://127.0.0.1:4011/'); pg.wait_for_timeout(500)
         pg.click('[data-p=custom]'); pg.fill('#sUrl','http://127.0.0.1:4010'); pg.fill('#sKey','k'); pg.fill('#mpMan','mock-a'); pg.click('#mpAdd'); pg.click('#sGo'); pg.wait_for_selector('#modelSelect option',state='attached'); pg.wait_for_timeout(2700)
         # --- images: small sent as-is, big resized, vision warning for text-only models

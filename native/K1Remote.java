@@ -1,4 +1,4 @@
-package com.kamildex.agent;
+package com.joyanto.k1agent;
 
 import com.jcraft.jsch.ChannelExec;
 import com.jcraft.jsch.ChannelSftp;
@@ -22,11 +22,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Remote servers over SSH: files (SFTP) and commands. Built on JSch, with no Android dependencies, so it is compiled and tested on a normal JVM.
- * KdexNativePlugin calls {@link #run} by reflection; if this class or JSch is missing the app simply has no server support.
+ * K1NativePlugin calls {@link #run} by reflection; if this class or JSch is missing the app simply has no server support.
  * Arguments come in as strings; results are Maps, Lists, Strings, Numbers and Booleans only.
  * Every path is relative to "root" and can never leave it.
  */
-public class KdexRemote {
+public class K1Remote {
     private static final Map<String, Conn> CONNS = new ConcurrentHashMap<>();
     private static final Map<String, ChannelExec> RUNNING = new ConcurrentHashMap<>();
     private static final int CONNECT_MS = 15000;
@@ -113,7 +113,7 @@ public class KdexRemote {
         public void add(com.jcraft.jsch.HostKey hk, com.jcraft.jsch.UserInfo ui) { /* nothing is stored */ }
         public void remove(String host, String type) { }
         public void remove(String host, String type, byte[] key) { }
-        public String getKnownHostsRepositoryID() { return "kdex"; }
+        public String getKnownHostsRepositoryID() { return "k1"; }
         public com.jcraft.jsch.HostKey[] getHostKey() { return new com.jcraft.jsch.HostKey[0]; }
         public com.jcraft.jsch.HostKey[] getHostKey(String host, String type) { return new com.jcraft.jsch.HostKey[0]; }
     }
@@ -124,7 +124,7 @@ public class KdexRemote {
         JSch jsch = new JSch();
         String key = a.get("key"); String pass = a.get("passphrase");
         try {
-            if (key != null && !key.trim().isEmpty()) jsch.addIdentity("kdex", (key.trim() + "\n").getBytes(StandardCharsets.UTF_8), null, pass == null || pass.isEmpty() ? null : pass.getBytes(StandardCharsets.UTF_8));
+            if (key != null && !key.trim().isEmpty()) jsch.addIdentity("k1", (key.trim() + "\n").getBytes(StandardCharsets.UTF_8), null, pass == null || pass.isEmpty() ? null : pass.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) { throw explain(e); }
         final String want = a.get("fingerprint");
         final boolean pinned = want != null && !want.isEmpty();
@@ -228,13 +228,13 @@ public class KdexRemote {
             }
             case "replace": { // move a fully uploaded temp file over the real one, keeping its permissions
                 String tmp = inRoot(a, path); String to = inRoot(a, a.getOrDefault("to", ""));
-                String old = to + ".kdex-old";
+                String old = to + ".k1-old";
                 boolean had = false;
                 try { SftpATTRS at = f.stat(to); had = true; f.chmod(at.getPermissions() & 07777, tmp); } catch (SftpException e) { had = false; }
                 if (had) f.rename(to, old);
                 try { f.rename(tmp, to); }
                 catch (Exception e) { if (had) { try { f.rename(old, to); } catch (Exception ignore) { /* keep going */ } } throw e; }
-                if (had) { try { f.rm(old); } catch (Exception ignore) { /* a leftover .kdex-old is harmless */ } }
+                if (had) { try { f.rm(old); } catch (Exception ignore) { /* a leftover .k1-old is harmless */ } }
                 return new HashMap<String, Object>();
             }
             default: throw new Exception("Unknown operation: " + op);
@@ -359,7 +359,7 @@ public class KdexRemote {
         String cwd = inRoot(a, a.getOrDefault("cwd", ""));
         String command = need(a, "command");
         int secs = Math.max(5, Math.min(600, intOf(a.get("timeout"), 120)));
-        String mark = "__KDEX_" + Long.toHexString(System.nanoTime()) + "__";
+        String mark = "__K1_" + Long.toHexString(System.nanoTime()) + "__";
         // the login profile of some servers prints a banner first; the marker lets us cut everything before the real output
         String script = "echo " + mark + "; cd " + sq(cwd) + " && " + command;
         // bash -l reads the user's profile (so pm2, node and nvm are found); servers without bash fall back to sh

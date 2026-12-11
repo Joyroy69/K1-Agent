@@ -9,7 +9,7 @@ with sync_playwright() as p:
         # seed chats and folders
         pg.evaluate("""async()=>{const D=await import('./js/db.js');const now=Date.now();
           for(const [i,t] of ['Alpha','Beta','Gamma'].entries()) await D.db.put('chats',{id:'c'+i,title:t,updated:now-i*60000,model:'',think:'off',folderId:null});
-          const fo=['niloyfx','Ff','kdex-android','alpha-site','beta-bot','Gamma-ui','delta'].map((n,i)=>({id:'f'+i,name:n,uri:'content://x/'+n,used:n==='Ff'?now-86400000:(n==='delta'?now-3000:undefined)}));
+          const fo=['niloyfx','Ff','k1-android','alpha-site','beta-bot','Gamma-ui','delta'].map((n,i)=>({id:'f'+i,name:n,uri:'content://x/'+n,used:n==='Ff'?now-86400000:(n==='delta'?now-3000:undefined)}));
           await D.kvSet('folders',fo)}""")
         pg.reload(); pg.wait_for_timeout(700)
         pg.click('#menuBtn'); pg.wait_for_timeout(400)

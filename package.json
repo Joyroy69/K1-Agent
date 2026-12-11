@@ -1,8 +1,8 @@
 {
-  "name": "kdex-agent",
-  "version": "1.54.26",
+  "name": "k1-agent",
+  "version": "1.55.0",
   "private": true,
-  "description": "KDex Agent for Android: a private AI assistant that works inside a folder you choose. Bring your own API key; no server.",
+  "description": "K1 for Android: a private AI assistant that works inside a folder you choose. Bring your own API key; no server.",
   "scripts": {
     "sync": "cap sync android"
   },
@@ -21,7 +21,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kamilhussen24/KDex-Agent.git"
+    "url": "https://github.com/joyroy69/K1-Agent.git"
   },
-  "author": "Kamil Hussen (KDex)"
+  "author": "Joyanto Roy Chowdhury"
 }

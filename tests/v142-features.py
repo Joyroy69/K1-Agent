@@ -34,23 +34,23 @@ with sync_playwright() as p:
     # share one folder between export and restore (the browser demo folder is new each time)
     pg.evaluate("""async()=>{const N=await import('./js/native.js');const f=await N.fs.pickFolder();window.__bk=f;N.fs.pickFolder=async()=>f;window.__fsRef=N.fs}""")
     pg.click('#menuBtn'); pg.click('#dSettings'); pg.wait_for_selector('#bkOut'); pg.click('#bkOut'); pg.wait_for_timeout(800)
-    info=pg.evaluate("""async()=>{const N=await import('./js/native.js');const l=await N.fs.list(window.__bk.uri,'');const f=l.find(x=>/^kdex-agent-backup/.test(x.name));
+    info=pg.evaluate("""async()=>{const N=await import('./js/native.js');const l=await N.fs.list(window.__bk.uri,'');const f=l.find(x=>/^k1-agent-backup/.test(x.name));
       const t=(await N.fs.readText(window.__bk.uri,f.path,64*1048576)).text;const d=JSON.parse(t);
       const um=d.messages.find(m=>m.chatId==='chat-bk'&&m.role==='user');
       return {name:f.name,size:t.length,version:d.version,hasImgData:t.includes('AAAAAAAAAAAAAAAA'),userText:um.text,omitted:um.imagesOmitted,noImages:!('images' in um)}}""")
     print('backup:',info)
     # restore: bad file leaves data untouched
-    pg.evaluate("""async()=>{const N=await import('./js/native.js');await N.fs.writeText(window.__bk.uri,'kdex-agent-backup-9999-12-31.json',JSON.stringify({app:'kdex-agent',chats:[{id:5}],messages:[]}))}""")
+    pg.evaluate("""async()=>{const N=await import('./js/native.js');await N.fs.writeText(window.__bk.uri,'k1-agent-backup-9999-12-31.json',JSON.stringify({app:'k1-agent',chats:[{id:5}],messages:[]}))}""")
     n0=pg.evaluate("""async()=>{const D=await import('./js/db.js');return (await D.db.all('chats')).length+'/'+(await D.db.all('messages')).length}""")
     pg.click('#bkIn'); pg.wait_for_selector('#dialog:not(.hidden)'); pg.click('#dlgYes'); pg.wait_for_timeout(800)
     n1=pg.evaluate("""async()=>{const D=await import('./js/db.js');return (await D.db.all('chats')).length+'/'+(await D.db.all('messages')).length}""")
     print('bad backup: before',n0,'after',n1,'| toast:',pg.evaluate("document.querySelector('#toast')?document.querySelector('#toast').textContent:''")[:70])
     # restore: good file (the real one) round-trips; then lost-folder dialog
-    pg.evaluate("""async()=>{const N=await import('./js/native.js');await N.fs.remove(window.__bk.uri,'kdex-agent-backup-9999-12-31.json')}""")
+    pg.evaluate("""async()=>{const N=await import('./js/native.js');await N.fs.remove(window.__bk.uri,'k1-agent-backup-9999-12-31.json')}""")
     pg.evaluate("""async()=>{const D=await import('./js/db.js');await D.db.del('chats','chat-bk')}""")
     pg.evaluate("""async()=>{const N=await import('./js/native.js');const o=N.fs.list;N.fs.list=async(u,p)=>{if(String(u).includes('LOSTFOLDER'))throw new Error('permission denied');return o.call(N.fs,u,p)}}""")
     # add a folder record whose access is gone to the backup file
-    pg.evaluate("""async()=>{const N=await import('./js/native.js');const l=await N.fs.list(window.__bk.uri,'');const f=l.find(x=>/^kdex-agent-backup/.test(x.name));
+    pg.evaluate("""async()=>{const N=await import('./js/native.js');const l=await N.fs.list(window.__bk.uri,'');const f=l.find(x=>/^k1-agent-backup/.test(x.name));
       const d=JSON.parse((await N.fs.readText(window.__bk.uri,f.path,64*1048576)).text);
       const fr=d.kv.find(k=>k.key==='folders');if(fr)fr.value.push({id:'lost1',name:'OldProject',uri:'content://LOSTFOLDER/tree/x'});else d.kv.push({key:'folders',value:[{id:'lost1',name:'OldProject',uri:'content://LOSTFOLDER/tree/x'}]});
       await N.fs.writeText(window.__bk.uri,f.path,JSON.stringify(d))}""")

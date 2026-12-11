@@ -1,6 +1,6 @@
 from playwright.sync_api import sync_playwright
 import json,sys
-HOOK="window.__kdexTermux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
+HOOK="window.__k1Termux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
 AUD="""(vw)=>{
  const res=[]; const vis=e=>{const r=e.getBoundingClientRect(); const cs=getComputedStyle(e); return r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none'&&e.closest('.hidden')==null && r.bottom>0 && r.top<innerHeight+2000};
  const sel='button,a,input,select,textarea,[role=button],.row-item,.chip,.icon-btn,.seg .btn,.btn';

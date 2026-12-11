@@ -1,13 +1,30 @@
 # Changelog
 
-All notable changes to KDex Agent are recorded here. The format follows
+All notable changes to K1 are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Each GitHub Release shows the entry
 for its version.
 
-## [Unreleased]
-- Settings > System prompt: add your own system prompt text and choose Append (keeps the built-in file-editing, diff and tool instructions and adds your text after them) or Override (replaces the built-in prompt entirely). Reset to default clears it. The text and mode are saved on the phone and included in backups.
-
+## [1.55.0]
+First release as K1.
+### New identity
+- The app is now **K1**, with a new skull launcher icon, adaptive round icon, splash screen, favicon and in-app logo, all generated from the new artwork.
+- The Android application id is `com.joyanto.k1agent` and the display name is `K1`. Developer: **Joyanto Roy Chowdhury**.
+- All former upstream branding and author references are gone from the interface, the assistant's self-description, the About and Licenses screens, the documentation and the native source.
+- Project instructions are now read from `K1.md` in the project folder (`KDEX.md` is still accepted for older projects).
+- The application id is new, so K1 installs beside the old app instead of over it: make a backup in the old app, then restore that file in K1. Backups written by the old version are accepted as they are.
+- Inside K1 the on-device database and storage names stay as they were, so later K1 updates never touch your chats, settings, git repositories or backups.
+- The accent palette follows the artwork: deep crimson in light mode and a warmer red in dark mode.
+### New in Settings
+- **Token saving: Off** never shortens the conversation; Economy, Balanced and Full still summarise older messages.
+- **Source code** button in About opens this repository.
+- The older **Custom instructions** box is gone: its text is moved into the system prompt on first start and still applies.
+### Chat experience
+- Reasoning now streams open so it can be followed, then folds itself into one line ("Thought for Ns") as soon as the answer is ready, with the final answer below it. Tapping it opens it again and the choice is remembered per message.
+- Smoother motion throughout: message fade-in, sheet slide-up, button press feedback and a rotating chevron on the reasoning card, all disabled when the system asks for reduced motion.
+- Typography pass: tighter headings, calmer paragraph rhythm and crisper text rendering.
+### Also in this release
+- Settings > System prompt: your own system prompt text with Append (keeps K1's file-editing, diff and tool instructions) or Override (replaces the built-in prompt entirely). Reset to default clears it. Saved on the phone and included in backups.
 ## [1.54.26]
 - The Terminal chip no longer keeps extra room for the word "on" when the terminal is off, so there is no gap beside the label.
 
@@ -251,7 +268,7 @@ for its version.
 
 ### Changed
 - Long chats keep more of their history: the automatic summary of older messages may now be up to 650 words (was 450).
-- The project instructions file KDEX.md is read up to 6,000 characters (was 4,000).
+- The project instructions file K1.md is read up to 6,000 characters (was 4,000).
 
 ## [1.52.13]
 
@@ -323,11 +340,11 @@ for its version.
 ## [1.52.4]
 
 ### Changed
-- The app id (package name) is now `com.kamildex.agent`, matching kamildex.com. Android treats it as a new app: install it next to the old KDex Agent, enter your keys again, grant the Termux permission again, then remove the old one.
-- KDex Agent is shipped only as an APK from GitHub Releases.
+- The app id (package name) changed. Android treats it as a new app: install it next to the previous version, enter your keys again, grant the Termux permission again, then remove the old one.
+- K1 is shipped only as an APK from GitHub Releases.
 
 ### Added
-- Reports of AI replies now open an email draft to support@kamildex.com.
+- Reports of AI replies are flagged on the phone and can be sent to the developer.
 
 ## [1.51.3]
 
@@ -610,7 +627,7 @@ for its version.
 ## [1.45.0]
 
 ### Added
-- **Project instructions:** a `KDEX.md` file in the project folder is read at the start of every message (up to 4000 characters).
+- **Project instructions:** a `K1.md` file in the project folder is read at the start of every message (up to 4000 characters).
 - **Project map** tool: every file with its functions, classes and routes in one call.
 - **Project checks** tool: finds the project's lint, test and build commands so the agent can run the lightest one and fix errors.
 - **Loop guard:** the agent stops and asks when it repeats the same step with the same result, or fails four times in a row.
@@ -712,7 +729,7 @@ for its version.
 - This changelog. Release notes on GitHub now come from it.
 
 ### Changed
-- License: KDex Agent is now source-available under the KDex Agent License (see `LICENSE`). Versions 1.38.0 and earlier stay under the MIT License.
+- License: K1 is now source-available under the K1 License (see `LICENSE`). Versions 1.38.0 and earlier stay under the MIT License.
 - Privacy policy updated to match the app (update check, Git storage, Termux, backups).
 - Settings > About now has a "Licenses" screen that lists the app license and third-party licenses.
 

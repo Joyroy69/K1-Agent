@@ -25,7 +25,7 @@ with sync_playwright() as p:
     pg.click('#dlgYes'); pg.wait_for_timeout(300)
     res['Wait keeps text'] = pg.input_value('#input') == 'hello second'
     # Back while running asks, Stay keeps running
-    pg.evaluate("(()=>{window.__kdexBack();})()"); pg.wait_for_selector('#dialog:not(.hidden)')
+    pg.evaluate("(()=>{window.__k1Back();})()"); pg.wait_for_selector('#dialog:not(.hidden)')
     res['back dialog'] = pg.inner_text('#dlgTitle')
     pg.screenshot(path='/tmp/kt/shots/v1505-back.png')
     pg.click('#dlgYes'); pg.wait_for_timeout(300)
@@ -37,7 +37,7 @@ with sync_playwright() as p:
     pg.wait_for_selector('#stopBtn.hidden', state='attached', timeout=15000); pg.wait_for_timeout(300)
     txt = pg.inner_text('#messages'); res['A finished with tick10'] = 'tick10' in txt
     # idle Back: first press hint, second press would exit
-    pg.evaluate("(()=>{window.__kdexBack();})()"); pg.wait_for_timeout(250)
+    pg.evaluate("(()=>{window.__k1Back();})()"); pg.wait_for_timeout(250)
     res['hint shown'] = pg.evaluate("document.querySelector('#exitHint').classList.contains('show')")
     pg.screenshot(path='/tmp/kt/shots/v1505-hint.png')
     # finish in other chat: start task in A, switch away, wait for toast

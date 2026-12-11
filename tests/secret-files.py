@@ -11,7 +11,7 @@ JS="""async()=>{const o=[]; const N=await import('/js/native.js'); const T=await
  try{await T.planWrite('edit_file',{path:'.env',find:'a',replace:'b'},f)}catch(e){o.push('edit .env -> '+e.message.slice(0,80))}
  try{await T.planWrite('delete_file',{path:'server.pem'},f)}catch(e){o.push('delete pem -> '+e.message.slice(0,60))}
  o.push('scrub: '+await S.scrub('out sk-'+'live-abcdef123456 and p4ssw0rd and MIIEvQIBADANBg'+'kqhkiG9w0BAQEFAASC ok DEBUG=true',f));
- window.__kdexTermux=async()=>({stdout:'OPENAI_API_KEY=sk-'+'live-abcdef123456\\n',stderr:'',exitCode:0}); await TX.setTermuxPath(f,'/x');
+ window.__k1Termux=async()=>({stdout:'OPENAI_API_KEY=sk-'+'live-abcdef123456\\n',stderr:'',exitCode:0}); await TX.setTermuxPath(f,'/x');
  o.push('terminal cat: '+(await S.scrub(await TX.runTermux({command:'cat .env'},f),f)).split('\\n')[0]);
  await kv('settings'); return o;}
 """

@@ -12,7 +12,7 @@ with sync_playwright() as p:
     pg.goto('http://127.0.0.1:4011/'); pg.wait_for_timeout(500); pg.click('#sSkip'); pg.wait_for_selector('#topFolderBtn')
     # ---- phone folder
     pg.click('#topFolderBtn'); pg.wait_for_selector('#pPath'); pg.click('#pPath'); pg.wait_for_selector('#opPath')
-    pg.fill('#opPath', '/storage/emulated/0/Venter/HopWeb/Projects/KDex-Agent'); pg.wait_for_timeout(700); pg.click('#opGo'); pg.wait_for_selector('#chipFiles:not(.hidden)')
+    pg.fill('#opPath', '/storage/emulated/0/Venter/HopWeb/Projects/K1'); pg.wait_for_timeout(700); pg.click('#opGo'); pg.wait_for_selector('#chipFiles:not(.hidden)')
     pg.click('#chipFiles'); pg.wait_for_selector('[data-p="README.md"]')
     pg.click('[data-p="README.md"]'); pg.wait_for_selector('#rowMenu'); m = menu(pg); print('phone README menu:', m, '| title:', title(pg)); pg.screenshot(path=SH + 'v1526-phone-menu.png'); assert m == ['Open', 'Edit', 'Rename', 'Copy', 'Delete']
     pg.click('#rowMenu [data-a=open]'); pg.wait_for_selector('.fv'); pg.click('#sheetBack'); pg.wait_for_selector('[data-p]')

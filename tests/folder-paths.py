@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright
-HOOK="window.__kdexTermux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
+HOOK="window.__k1Termux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
 with sync_playwright() as p:
     b=p.chromium.launch()
     for mode in ('light','dark'):

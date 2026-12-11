@@ -2,7 +2,7 @@
 import json
 from playwright.sync_api import sync_playwright
 CORS = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'etag'}
-def rel(tag): return {'tag_name': tag, 'html_url': 'https://github.com/kamilhussen24/KDex-Agent/releases', 'assets': [{'name': 'a.apk', 'size': 41000000, 'browser_download_url': 'https://github.com/kamilhussen24/KDex-Agent/releases/download/%s/a.apk' % tag}]}
+def rel(tag): return {'tag_name': tag, 'html_url': 'https://github.com/joyroy69/K1-Agent/releases', 'assets': [{'name': 'a.apk', 'size': 41000000, 'browser_download_url': 'https://github.com/joyroy69/K1-Agent/releases/download/%s/a.apk' % tag}]}
 S = {'mode': 'tag', 'tag': 'v1.99.1', 'n': 0, 'inm': []}
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_context(viewport={'width': 360, 'height': 740}, device_scale_factor=2).new_page(); errs = []

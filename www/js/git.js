@@ -619,7 +619,7 @@ export async function discardAll(folder) {
 const slug = (s) => String(s || '').trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 export const repoSlug = slug;
 async function jsonRequest(url, method, headers, payload) {
-  const r = await httpRaw({ url, method, headers: { 'content-type': 'application/json', 'user-agent': 'KDex-Agent', ...headers }, body: JSON.stringify(payload) });
+  const r = await httpRaw({ url, method, headers: { 'content-type': 'application/json', 'user-agent': 'K1', ...headers }, body: JSON.stringify(payload) });
   let text = ''; const dec = new TextDecoder();
   for await (const c of r.chunks) text += dec.decode(c, { stream: true });
   let j = {}; try { j = JSON.parse(text); } catch (e) { /* not json */ }
@@ -628,7 +628,7 @@ async function jsonRequest(url, method, headers, payload) {
 export async function createRemoteRepo({ provider, host, token, name, isPrivate, description }) {
   if (!token) throw new Error('A token is needed to create a repository. Add one in Identity and tokens.');
   const n = slug(name); if (!n) throw new Error('Enter a repository name.');
-  let override = ''; try { override = localStorage.getItem('kdexApiBase') || ''; } catch (e) { /* ignore */ }
+  let override = ''; try { override = localStorage.getItem('k1ApiBase') || localStorage.getItem('kdexApiBase') || ''; } catch (e) { /* ignore */ }
   let res;
   if (provider === 'gitlab') {
     const base = override || 'https://' + (host || 'gitlab.com');

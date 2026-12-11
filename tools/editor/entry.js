@@ -1,4 +1,4 @@
-// KDex Agent code editor: CodeMirror 6 wrapped in a tiny factory.
+// K1 code editor: CodeMirror 6 wrapped in a tiny factory.
 // Built into www/vendor/codemirror.min.js (see build.mjs). Exposes window.KCM.
 import { EditorView, keymap, lineNumbers, highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor, highlightActiveLine, highlightWhitespace } from '@codemirror/view';
 import { EditorState, Compartment } from '@codemirror/state';

@@ -4,7 +4,7 @@
 Please report security problems privately. Do not open a public issue.
 
 Use GitHub's private reporting: **Security > Report a vulnerability** in the
-[repository](https://github.com/kamilhussen24/KDex-Agent/security/advisories/new).
+[repository](https://github.com/joyroy69/K1-Agent/security/advisories/new).
 Include what you found, the steps to reproduce it and the app version
 (Settings > About). You will get a reply as soon as the maintainer can.
 

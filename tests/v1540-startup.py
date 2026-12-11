@@ -1,6 +1,6 @@
 # v1.54.0: Scratch "New file" and the app reopening in the last place (chat or folder). Needs the same two servers as v1540-final.py.
 from playwright.sync_api import sync_playwright
-exec(open('/home/claude/kdex-android/tests/v1530-editor.py').read().split("with sync_playwright() as p:")[0])
+exec(open('/home/claude/k1-android/tests/v1530-editor.py').read().split("with sync_playwright() as p:")[0])
 res = {}; errs = []
 def ok(k, v): res[k] = bool(v); print(('PASS ' if v else 'FAIL ') + k)
 def where(pg):
@@ -18,7 +18,7 @@ with sync_playwright() as p:
     pg.click('#sheetBack'); pg.wait_for_selector('#scNew'); ok('Back returns to Scratch', pg.locator('[data-p="notes.md"]').count() == 1); pg.screenshot(path=SHOTS + 'v154-scratch.png'); pg.click('#sheetClose')
     # chat 1 gets a folder
     pg.click('#topFolderBtn'); pg.wait_for_selector('#pPath'); pg.click('#pPath'); pg.wait_for_selector('#opPath')
-    pg.fill('#opPath', '/storage/emulated/0/Venter/HopWeb/Projects/KDex-Agent'); pg.wait_for_timeout(700); pg.click('#opGo'); pg.wait_for_selector('#dialog:not(.hidden)'); pg.click('#dlgNo'); pg.wait_for_selector('#chipFiles:not(.hidden)'); pg.wait_for_timeout(400)
+    pg.fill('#opPath', '/storage/emulated/0/Venter/HopWeb/Projects/K1'); pg.wait_for_timeout(700); pg.click('#opGo'); pg.wait_for_selector('#dialog:not(.hidden)'); pg.click('#dlgNo'); pg.wait_for_selector('#chipFiles:not(.hidden)'); pg.wait_for_timeout(400)
     # chat 2: no folder, last chat
     pg.click('#menuBtn') if pg.locator('#menuBtn').count() else None
     pg.evaluate("document.querySelector('#dNew').click()"); pg.wait_for_timeout(400)

@@ -1,11 +1,11 @@
-# Contributing to KDex Agent
+# Contributing to K1
 
 Thanks for helping. Please read the [LICENSE](LICENSE) first: contributions are
 welcome, but the project is source-available, and by sending a contribution you
 agree to section 4 (the Licensor may use and relicense it).
 
 ## Ways to help
-- Report a bug or suggest a feature with an [issue](https://github.com/kamilhussen24/KDex-Agent/issues/new/choose).
+- Report a bug or suggest a feature with an [issue](https://github.com/joyroy69/K1-Agent/issues/new/choose).
 - Improve the UI, the agent, Git, the documentation or the Java plugin with a pull request.
 - Test on different phones and Android versions and report what you see.
 
@@ -22,8 +22,8 @@ Do not change `version` in `package.json`; the maintainer does that when releasi
 
 ## Set up
 ```
-git clone https://github.com/<you>/KDex-Agent.git
-cd KDex-Agent/www && python3 -m http.server 8080
+git clone https://github.com/<you>/K1-Agent.git
+cd K1-Agent/www && python3 -m http.server 8080
 ```
 Open `http://localhost:8080`. The app has a browser fallback (an in-memory demo folder), so the UI, chat and diffs can be developed without a phone. The interface is plain ES modules; there is no bundler and no build step for `www/`.
 
@@ -62,7 +62,7 @@ See "Repository layout" below. Good starting points: `www/js/agent.js` (the tool
 
 ## Architecture
 
-KDex Agent is a hybrid app: the interface is plain HTML, CSS and JavaScript inside a Capacitor WebView, and a small Java plugin does what a web page cannot do.
+K1 is a hybrid app: the interface is plain HTML, CSS and JavaScript inside a Capacitor WebView, and a small Java plugin does what a web page cannot do.
 
 ```
         Android phone
@@ -81,7 +81,7 @@ KDex Agent is a hybrid app: the interface is plain HTML, CSS and JavaScript insi
           AI provider · Git host · GitHub (updates)
 ```
 
-Chats, settings and file backups live in IndexedDB on the phone. API keys and Git tokens live in the Android Keystore. There is no KDex server.
+Chats, settings and file backups live in IndexedDB on the phone. API keys and Git tokens live in the Android Keystore. There is no K1 server.
 
 ### Repository layout
 | Path | What it holds |
@@ -97,7 +97,7 @@ Chats, settings and file backups live in IndexedDB on the phone. API keys and Gi
 | `www/js/native.js` | Bridge to the Java plugin, with a browser fallback for development |
 | `www/js/db.js`, `diag.js`, `update.js`, `util.js` | Storage, diagnostics log, update check, helpers |
 | `www/vendor/`, `www/fonts/`, `www/img/` | Bundled libraries, Inter font, logo (no build step) |
-| `native/` | Java: `KdexNativePlugin` (main plugin), `KdexGit` (JGit), `KdexWorkService` (background work) |
+| `native/` | Java: `K1NativePlugin` (main plugin), `K1Git` (JGit), `K1WorkService` (background work) |
 | `scripts/prepare-android.mjs` | Patches the generated Android project (plugin, manifest, icons, version, signing) |
 | `.github/workflows/android.yml` | CI: builds the APK and publishes releases |
 | `assets/` | Source icons and splash |
@@ -106,12 +106,12 @@ The `android/` folder is generated in CI and is not committed.
 
 ## Releasing (maintainers)
 1. Add the entry to `CHANGELOG.md` (move the lines from `[Unreleased]` under a new `## [X.Y.Z]` heading) and raise the version in all four places: `package.json` (line 3), `package-lock.json` (lines 3 and 9) and `www/js/config.js` (`APP_VERSION`). Keep them identical.
-2. Push to `main`. GitHub Actions builds the signed APK, creates the tag `vX.Y.Z` and the GitHub Release (notes come from `CHANGELOG.md`) and attaches `KDex-Agent-release.apk`. If the tag already exists nothing happens.
+2. Push to `main`. GitHub Actions builds the signed APK, creates the tag `vX.Y.Z` and the GitHub Release (notes come from `CHANGELOG.md`) and attaches `K1-release.apk`. If the tag already exists nothing happens.
 
 Signing needs four repository secrets (Settings > Secrets and variables > Actions): `KEYSTORE_BASE64` (the keystore file as base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Create the keystore once and keep a backup; updates install over an older version only when signed with the same key.
 ```
-keytool -genkeypair -v -keystore kdex.keystore -alias kdex -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 kdex.keystore
+keytool -genkeypair -v -keystore k1.keystore -alias k1 -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 k1.keystore
 ```
 
 ## Code of conduct

@@ -6,7 +6,7 @@ import { isRemoteUri, remoteFs, initRemote } from './remote.js';
 
 const cap = typeof window !== 'undefined' ? window.Capacitor : null;
 export const isNative = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
-const plugin = isNative ? cap.registerPlugin('KdexNative') : null;
+const plugin = isNative ? cap.registerPlugin('K1Native') : null;
 
 // ---------------------------------------------------------------- secure storage
 /** Keys the phone stored but could not decrypt (so they are missing for a different reason than never saved). */
@@ -160,7 +160,7 @@ export const fs = {
     if (plugin) return plugin.pickFolder();
     const uri = 'mem://demo-' + Math.random().toString(36).slice(2, 6);
     const m = memFolder(uri);
-    if (typeof localStorage !== 'undefined' && localStorage.getItem('kdexEmptyDemo') === '1') return { uri, name: 'cloned', path: 'cloned' };
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('k1EmptyDemo') === '1') return { uri, name: 'cloned', path: 'cloned' };
     memPut(m, 'README.md', '# Demo folder\n\nThis folder lives in memory (browser test mode).\n');
     memPut(m, 'app/main.py', 'def is_admin(user_id):\n    admins = load_admins()\n    return user_id in admins\n');
     memPut(m, 'app/config.py', 'ADMIN_IDS = [\n]\n');
@@ -311,13 +311,13 @@ export const AllFiles = {
 /** Optional bridge to the Termux app (Android only). Lets the agent run shell commands after the user approves. */
 export const Termux = {
   async status() {
-    if (window.__kdexTermux) return { installed: true, granted: true };
+    if (window.__k1Termux) return { installed: true, granted: true };
     if (plugin) return plugin.termuxStatus();
     return { installed: false, granted: false, web: true };
   },
   async permission() { if (plugin) return plugin.termuxPermission(); return this.status(); },
   async run(command, cwd, timeoutMs) {
-    if (window.__kdexTermux) return window.__kdexTermux({ command, cwd, timeoutMs });
+    if (window.__k1Termux) return window.__k1Termux({ command, cwd, timeoutMs });
     if (!plugin) throw new Error('The terminal works only in the Android app.');
     const r = await plugin.termuxRun({ command, cwd, timeoutMs });
     if (r && r.exitCode != null) import('./db.js').then((m) => m.kvSet('termuxOk', true)).catch(() => {}); // Termux answered, so the one-time setup is done

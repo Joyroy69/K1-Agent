@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright
-HOOK="window.__kdexTermux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
+HOOK="window.__k1Termux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
 def idle(pg): pg.wait_for_function("document.querySelector('#stopBtn').classList.contains('hidden')",timeout=12000); pg.wait_for_timeout(300)
 RD="""async(n)=>{const D=await import('/js/db.js'); const N=await import('/js/native.js'); const row=(await D.db.all('kv')).find(r=>r.key==='folders'); const f=row.value[row.value.length-1]; try{return (await N.fs.readText(f.uri,n,10000)).text}catch(e){return '(none)'}}"""
 with sync_playwright() as p:

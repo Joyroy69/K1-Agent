@@ -1,6 +1,6 @@
 from playwright.sync_api import sync_playwright
 import os
-HOOK="window.__kdexTermux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
+HOOK="window.__k1Termux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
 def idle(pg): pg.wait_for_function("document.querySelector('#stopBtn').classList.contains('hidden')",timeout=12000); pg.wait_for_timeout(300)
 open('/tmp/BSC.py','w').write('#!/usr/bin/env python3\n'+'print("long line of code")\n'*200)
 with sync_playwright() as p:

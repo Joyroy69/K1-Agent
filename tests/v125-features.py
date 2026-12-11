@@ -12,7 +12,7 @@ with sync_playwright() as p:
         pg.route('**/*',h); pg.goto('http://127.0.0.1:4011/'); pg.wait_for_timeout(500)
         pg.click('[data-p=custom]'); pg.fill('#sUrl','http://127.0.0.1:4010'); pg.fill('#sKey','k'); pg.fill('#mpMan','mock-a'); pg.click('#mpAdd'); pg.click('#sGo'); pg.wait_for_selector('#modelSelect option',state='attached')
         pg.click('#topFolderBtn'); pg.wait_for_selector('#pPath'); pg.click('#pPath'); pg.wait_for_selector('#opPath')
-        pg.fill('#opPath','/storage/emulated/0/Venter/HopWeb/Projects/KDex-Agent'); pg.wait_for_timeout(700); pg.click('#opGo'); pg.wait_for_selector('#chipFiles:not(.hidden)',timeout=6000)
+        pg.fill('#opPath','/storage/emulated/0/Venter/HopWeb/Projects/K1'); pg.wait_for_timeout(700); pg.click('#opGo'); pg.wait_for_selector('#chipFiles:not(.hidden)',timeout=6000)
         pg.fill('#input','hello'); pg.click('#sendBtn'); pg.wait_for_function("!document.querySelector('#stopBtn').classList.contains('hidden')"); idle(pg)
         sysm=''
         for m in json.loads(bodies[-1])['messages']:

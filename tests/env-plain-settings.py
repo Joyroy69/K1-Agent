@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright
-HOOK="window.__kdexTermux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
+HOOK="window.__k1Termux=async(o)=>({stdout:'ok\\n',stderr:'',exitCode:0});"
 def idle(pg): pg.wait_for_function("document.querySelector('#stopBtn').classList.contains('hidden')",timeout=10000); pg.wait_for_timeout(300)
 CHK="""async()=>{const S=await import('/js/secrets.js'); return [['PORT','3000'],['NODE_ENV','development'],['DEBUG','true'],['TZ','Asia/Dhaka'],['HOST','0.0.0.0'],['PORT','demo_key_abcdefghijklmnopqrstuvwxyz'],['STRIPE_KEY','123'],['API_TOKEN','abc'],['DATABASE_URL','postgres://u:p@h/db'],['BASE_URL','http://localhost:3000'],['LOG_LEVEL','info'],['SECRET_PORT','3000']].map(([n,v])=>n+'='+v+' -> '+S.isPlainSetting(n,v))}"""
 with sync_playwright() as p:

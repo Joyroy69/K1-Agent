@@ -1,4 +1,4 @@
-// KDex Agent (Android) - UI layer. All data stays on this phone.
+// K1 (Android) - UI layer. All data stays on this phone.
 import { $, $$, esc, uid, fmtBytes, fmtTok, ago, dayKey, dayKeyAgo, copyText } from './util.js';
 import { db, kvGet, kvSet } from './db.js';
 import { secure, fs, App, Termux, AllFiles, Work, Launch, setBars, isNative } from './native.js';
@@ -40,7 +40,7 @@ let toastT; let toastH;
 /** Picks the look of a notification from its wording: ok, warn, err or info. */
 function toastKind(t) {
   if (/^(nothing|open a folder|pick or type|add your git|clone does not)/i.test(t)) return 'warn';
-  if (/could not|couldn't|can't|cannot|failed|went wrong|rejected|denied|not a kdex|no backup|not found|no connection|error/i.test(t)) return 'err';
+  if (/could not|couldn't|can't|cannot|failed|went wrong|rejected|denied|not a k1|no backup|not found|no connection|error/i.test(t)) return 'err';
   if (/^(saved|saving|copied|done|cloned|undone|restored|reported|remembered|token saved|key updated|provider saved|git removed|git identity saved|repository created|all conversations deleted|committed|pushed|pulled|fetched)/i.test(t)) return 'ok';
   return 'info';
 }
@@ -158,9 +158,9 @@ function applyTheme() {
   const t = S.settings.theme;
   const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  try { localStorage.setItem('kdex-theme', t); } catch (e) { /* ignore */ }
+  try { localStorage.setItem('k1-theme', t); } catch (e) { /* ignore */ }
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-  const mt = document.querySelector('meta[name=theme-color]'); if (mt && bg) mt.setAttribute('content', bg);
+  if (bg) document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', bg));
   setBars(dark, bg || undefined);
 }
 function fitViewport() {
@@ -225,7 +225,7 @@ async function offerAllFiles() {
   if (!st.supported || st.granted) return;
   if (await kvGet('allFilesAsked', 0) >= 2) return;
   await kvSet('allFilesAsked', (await kvGet('allFilesAsked', 0)) + 1);
-  const r = await choiceBox('Fast file access', st.legacy ? 'Allow storage access so files and Git run at full speed, like Termux. Android asks once: tap Allow.' : 'Allow "All files access" so files and Git run at full speed, like Termux. Android opens a settings screen: turn on the switch for KDex Agent, then come back.', ['Allow', 'Not now'], { noCancel: true });
+  const r = await choiceBox('Fast file access', st.legacy ? 'Allow storage access so files and Git run at full speed, like Termux. Android asks once: tap Allow.' : 'Allow "All files access" so files and Git run at full speed, like Termux. Android opens a settings screen: turn on the switch for K1, then come back.', ['Allow', 'Not now'], { noCancel: true });
   if (r === 0) await new Promise((res) => askAllFiles(res));
 }
 async function enter() {
@@ -297,7 +297,7 @@ function showSetup(first, title) {
   let preset = PRESETS[0]; let keep = { name: '', url: '', key: '' };
   let getPicked = () => [];
   const draw = () => {
-    box.innerHTML = '<div class="wrap"><img class="logo" src="img/logo.png" alt="" width="72" height="72"><h1>' + (first ? 'Welcome to KDex Agent' : (title || 'Add a provider')) + '</h1>' +
+    box.innerHTML = '<div class="wrap"><img class="logo" src="img/logo.png" alt="" width="72" height="72"><h1>' + (first ? 'Welcome to K1' : (title || 'Add a provider')) + '</h1>' +
       '<p class="sub">Use your own API key. It is stored encrypted on this phone and sent only to the provider you choose.</p>' +
       '<div class="pgrid">' + PRESETS.map((p) => '<button type="button" class="btn sm' + (p.key === preset.key ? ' on' : '') + '" data-p="' + p.key + '"><span class="lbl">' + p.name + '</span></button>').join('') + '</div>' +
       '<label class="field"><span>Name</span><input id="sName" value="' + esc(keep.name || preset.name) + '"></label>' +
@@ -405,8 +405,8 @@ function chatLongPress() {
   });
 }
 /** Text size of command output (the A- and A+ buttons); kept between visits. */
-function outFs() { let v = 11; try { v = Number(localStorage.getItem('kdex.outfs')) || 11; } catch (e) { /* storage blocked */ } return Math.max(8, Math.min(16, v)); }
-function setOutFs(n) { n = Math.max(8, Math.min(16, n)); document.documentElement.style.setProperty('--outfs', n + 'px'); document.querySelectorAll('.fnum').forEach((b) => { b.textContent = n; b.classList.toggle('chg', n !== 11); }); try { localStorage.setItem('kdex.outfs', String(n)); } catch (e) { /* storage blocked */ } }
+function outFs() { let v = 11; try { v = Number(localStorage.getItem('k1.outfs') || localStorage.getItem('kdex.outfs')) || 11; } catch (e) { /* storage blocked */ } return Math.max(8, Math.min(16, v)); }
+function setOutFs(n) { n = Math.max(8, Math.min(16, n)); document.documentElement.style.setProperty('--outfs', n + 'px'); document.querySelectorAll('.fnum').forEach((b) => { b.textContent = n; b.classList.toggle('chg', n !== 11); }); try { localStorage.setItem('k1.outfs', String(n)); } catch (e) { /* storage blocked */ } }
 setOutFs(outFs());
 function closeRowMenu() {
   const m = $('#rowMenu'); if (m) m.remove(); const c = $('#rowScrim'); if (c) c.remove();
@@ -469,7 +469,7 @@ async function handleLaunch(l) {
   if (l.chat && (!S.chat || S.chat.id !== l.chat) && S.chats.find((c) => c.id === l.chat)) await openChat(l.chat);
   const sh = l.share; if (!sh) return;
   const used = (await db.byIndex('messages', 'chatId', S.chat.id)).length > 0;
-  if (used) { const r = await choiceBox('Shared to KDex Agent', 'Add it to this chat, or start a new one?', ['New chat', 'This chat'], { noCancel: true }); if (r === -1) return; if (r === 0) await newChat(S.folder); }
+  if (used) { const r = await choiceBox('Shared to K1', 'Add it to this chat, or start a new one?', ['New chat', 'This chat'], { noCancel: true }); if (r === -1) return; if (r === 0) await newChat(S.folder); }
   const txt = [sh.subject, sh.text].filter(Boolean).join('\n\n');
   const input = $('#input'); if (txt) { input.value = (input.value ? input.value + '\n\n' : '') + txt; autoGrow(); }
   const bad = [];
@@ -477,7 +477,7 @@ async function handleLaunch(l) {
   if (bad.length) toast(bad.length === 1 ? bad[0] + " can't be read (too large or not text)." : bad.length + " files can't be read (too large or not text).");
   drawChips(); input.focus();
 }
-window.__kdexLaunch = handleLaunch;
+window.__k1Launch = handleLaunch;
 async function openChat(id) {
   if (!(S.chat && S.chat.id === id)) { await flushDraft(); $('#input').value = ''; autoGrow(); }
   const live = S.running && S.runChat && S.runChat.id === id; // the task of this chat is still running: use its live chat object
@@ -569,7 +569,9 @@ function renderMsg(m) {
     el.className = 'msg assistant';
     const live = m.status === 'streaming';
     let h = '';
-    if (m.thought) h += '<details class="think" data-tk="' + m.id + '"' + (el.dataset.open ? ' open' : '') + '><summary>' + ICON('bulb') + '<span class="lbl">' + thinkLabelOf(m, live) + '</span></summary><div class="tb">' + esc(m.thought) + '</div></details>';
+    // Reasoning streams open so it can be followed, then folds away once the answer is finished.
+    const thinkOpen = live ? el.dataset.userClosed !== '1' : el.dataset.userOpen === '1';
+    if (m.thought) h += '<details class="think' + (live ? ' live' : '') + '" data-tk="' + m.id + '"' + (thinkOpen ? ' open' : '') + '><summary>' + ICON('bulb') + '<span class="lbl">' + thinkLabelOf(m, live) + '</span>' + ICON('chev') + '</summary><div class="tb">' + esc(m.thought) + '</div></details>';
     if (m.text) h += '<div class="body">' + renderMarkdown(m.text) + '</div>';
     else if (live && !m.calls.length && !m.thought) h += '<div class="body"><span class="dots"></span></div>';
     if (!live && (m.text || m.status === 'error')) {
@@ -577,10 +579,14 @@ function renderMsg(m) {
       if (m.tin || m.tout) h += '<div class="meta">' + fmtTok(m.tin) + ' in · ' + fmtTok(m.tout) + ' out</div>';
     }
     if (!live && m.cont) h += '<div class="controw"><button class="btn primary sm" type="button" data-act="cont"><span class="lbl">Continue</span></button></div>';
-    const open = el.querySelector('details.think'); const wasOpen = open && open.open;
     el.innerHTML = h;
-    const nd = el.querySelector('details.think'); if (nd && wasOpen) nd.open = true;
-    if (nd) nd.addEventListener('toggle', () => { el.dataset.open = nd.open ? '1' : ''; });
+    const nd = el.querySelector('details.think');
+    const sm = nd && nd.querySelector('summary');
+    // A click is the only signal of what the user wants; the open attribute we set ourselves must not count.
+    if (sm) sm.addEventListener('click', () => setTimeout(() => {
+      if (nd.open) { el.dataset.userOpen = '1'; delete el.dataset.userClosed; }
+      else { delete el.dataset.userOpen; if (live) el.dataset.userClosed = '1'; }
+    }, 0));
     if (!h) el.style.display = 'none'; else el.style.display = '';
   } else if (m.role === 'event') {
     el.className = 'msg event'; el.innerHTML = ICON('folder') + '<span>' + esc(m.label || '') + '</span>';
@@ -725,7 +731,7 @@ async function onBackRoot() {
   backAt = Date.now();
   const h = $('#exitHint'); if (h) { h.classList.add('show'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.remove('show'), 2000); }
 }
-window.__kdexBack = onBackRoot;
+window.__k1Back = onBackRoot;
 function stopRun() {
   if (S.abort) S.abort.abort();
   [...S.approvals.keys()].forEach((id) => decide(id, 'reject'));
@@ -769,7 +775,7 @@ async function send(regenerate) {
   if (!regenerate) { input.value = ''; autoGrow(); dropDraft(!!(S.chat && S.chat.fresh)); S.attach = []; drawChips(); if (text) { lastSent.text = text; lastSent.at = Date.now(); ghostGuard(text); } }
   if (S.chat.fresh && !S.chat.title) { S.chat.title = (text || (attach[0] && attach[0].name) || 'New chat').slice(0, 48); }
   const tu = $('#turnUndo'); if (tu) tu.remove();
-  $$('.controw').forEach((x) => x.remove()); const pd = $('#planDone'); if (pd) pd.remove(); input.placeholder = 'Message KDex Agent';
+  $$('.controw').forEach((x) => x.remove()); const pd = $('#planDone'); if (pd) pd.remove(); input.placeholder = 'Message K1';
   delete S.chat.fresh; await persistChat(); loadChats();
   const chat = S.chat; const folder = S.folder; const think = S.think; const planOn = !!chat.plan; let runOk = true; S.queue = [];
   const here = () => !!(S.chat && S.chat.id === chat.id); // false while the user looks at another chat: the task keeps running, the screen is not touched
@@ -1076,8 +1082,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function openLicenses() {
   const body = sheet('Licenses', { back: () => openSettings() });
   const item = (n, l, t) => '<div class="kv" style="display:block"><b>' + esc(n) + '</b> <span style="color:var(--mut)">' + esc(l) + '</span><div style="color:var(--mut);font-size:13px;margin-top:2px">' + esc(t) + '</div></div>';
-  body.innerHTML = '<div class="note" style="text-align:left">KDex Agent is source-available. Source: <a class="link" href="' + REPO_URL + '" target="_blank" rel="noopener">GitHub</a></div>' +
-    item('KDex Agent', 'KDex Agent License', 'Copyright (c) 2026 Kamil Hussen (KDex). You may use it and send improvements; you may not redistribute or sell it.') + item('Capacitor', 'MIT', 'Ionic and contributors') + item('Inter font', 'SIL OFL 1.1', 'The Inter Project Authors') + item('Eclipse JGit', 'EDL (BSD-3-Clause)', 'Eclipse Foundation and contributors') + item('AndroidX libraries', 'Apache 2.0', 'Google') + item('pdf.js', 'Apache 2.0', 'Mozilla and contributors') + item('fflate', 'MIT', 'Arjun Barrett') + item('CodeMirror', 'MIT', 'Marijn Haverbeke and contributors') + item('isomorphic-git and LightningFS', 'MIT', 'The isomorphic-git authors') + item('buffer', 'MIT', 'Feross Aboukhadijeh and contributors');
+  body.innerHTML = '<div class="note" style="text-align:left">K1 is source-available. Source: <a class="link" href="' + REPO_URL + '" target="_blank" rel="noopener">GitHub</a></div>' +
+    item('K1', 'K1 License', 'Copyright (c) 2026 Joyanto Roy Chowdhury. You may use it and send improvements; you may not redistribute or sell it.') + item('Capacitor', 'MIT', 'Ionic and contributors') + item('Inter font', 'SIL OFL 1.1', 'The Inter Project Authors') + item('Eclipse JGit', 'EDL (BSD-3-Clause)', 'Eclipse Foundation and contributors') + item('AndroidX libraries', 'Apache 2.0', 'Google') + item('pdf.js', 'Apache 2.0', 'Mozilla and contributors') + item('fflate', 'MIT', 'Arjun Barrett') + item('CodeMirror', 'MIT', 'Marijn Haverbeke and contributors') + item('isomorphic-git and LightningFS', 'MIT', 'The isomorphic-git authors') + item('buffer', 'MIT', 'Feross Aboukhadijeh and contributors');
 }
 function closeSheet() { endEdit(); $('#sheet').classList.add('hidden'); $('#sheetFoot').classList.add('hidden'); S.sheetStack = []; }
 /** Closes the code editor session: drops its guard and frees the editor. */
@@ -1100,7 +1106,7 @@ async function folderMissing(f) {
 function showFolderGone(f, again) {
   const body = sheet(f.name);
   body.innerHTML = '<div class="gone"><div class="gone-ic">' + ICON('folder') + '</div><div class="t">This folder was deleted or moved</div>' +
-    '<p class="note" style="margin:6px 0 18px">KDex Agent can\'t find "' + esc(f.name) + '" on this phone. Your chats are still saved.</p>' +
+    '<p class="note" style="margin:6px 0 18px">K1 can\'t find "' + esc(f.name) + '" on this phone. Your chats are still saved.</p>' +
     '<button id="goneNew" class="btn primary" type="button" style="width:100%">' + ICON('folder') + '<span class="lbl">Choose another folder</span></button>' +
     '<button id="goneRm" class="btn" type="button" style="width:100%;margin-top:10px;color:var(--text-danger)">' + ICON('trash') + '<span class="lbl">Remove from app</span></button></div>';
   $('#goneNew').onclick = async () => {
@@ -1537,7 +1543,7 @@ async function openScratch() {
       try {
         if (!window.fflate) throw new Error('The zip engine did not load.');
         const z = {}; (await scratchFiles(chat.id)).forEach((f) => { z[f.path] = f.data; });
-        await saveBytes('kdex-scratch.zip', window.fflate.zipSync(z), 'application/zip');
+        await saveBytes('k1-scratch.zip', window.fflate.zipSync(z), 'application/zip');
       } catch (e) { toast(e.message || 'Could not make the zip', { kind: 'err' }); }
     };
     $('#scClear').onclick = async () => {
@@ -1912,14 +1918,13 @@ function openSettings() {
     S.providers.map((p) => '<button class="btn" data-am="' + p.id + '" style="width:100%;margin-top:8px">' + ICON('plus') + '<span class="lbl">Add model to ' + esc(p.name) + '</span></button>').join('') +
     '<div class="h3">Chat</div>' +
     '<label class="field"><span>Default model</span><select id="setModel">' + S.models.map((m) => '<option value="' + esc(m.id) + '"' + (m.id === st.defaultModel ? ' selected' : '') + '>' + esc(modelLabel(m)) + '</option>').join('') + '</select></label>' +
-    '<div class="field"><span>Token saving</span>' + seg('setMode', [['economy', 'Economy'], ['balanced', 'Balanced'], ['full', 'Full']], st.mode) + '<small>Older messages are summarised to cut cost. Economy keeps the least context.</small></div>' +
+    '<div class="field"><span>Token saving</span>' + seg('setMode', [['off', 'Off'], ['economy', 'Economy'], ['balanced', 'Balanced'], ['full', 'Full']], st.mode) + '<small><b>Off</b> never shortens the chat. <b>Economy</b> keeps the least context and <b>Full</b> the most; older messages are summarised to cut cost.</small></div>' +
     '<div class="field"><span>Default thinking</span>' + seg('setThink', [['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], st.defaultThink) + '</div>' +
     '<label class="field"><span>Max steps per message</span><input id="setSteps" type="number" min="1" max="150" value="' + st.maxSteps + '"><small>Stops runaway tool loops. Raise it for big reviews or builds (try 60 or more); tap Continue if it still stops.</small></label>' +
     '<label class="field"><span>Max reply length</span><input id="setOut" type="number" min="1000" max="64000" step="1000" value="' + (st.maxOut || 32000) + '"><small>Longest single reply, in tokens. You only pay for what the model actually writes. If a model allows less, the app lowers it by itself.</small></label>' +
-    '<label class="field"><span>Custom instructions</span><textarea id="setInstr" placeholder="Tone, language, rules...">' + esc(st.instructions) + '</textarea></label>' +
     '<div class="h3">System prompt</div>' +
     '<label class="field"><span>Custom system prompt</span><textarea id="setSysPrompt" placeholder="Persona, extra rules or knowledge for every reply...">' + esc(st.customSystemPrompt) + '</textarea><small>Your own text for the model\'s system prompt. Leave it empty to use the built-in one unchanged.</small></label>' +
-    '<div class="field"><span>When text is entered</span>' + seg('setSysMode', [['append', 'Append'], ['override', 'Override']], st.customSystemPromptMode || 'append') + '<small><b>Append</b> keeps KDex-Agent\'s file-editing, diff and tool instructions and adds your text after them. <b>Override</b> replaces the whole built-in prompt, so project file-editing and diff tools may stop working.</small></div>' +
+    '<div class="field"><span>When text is entered</span>' + seg('setSysMode', [['append', 'Append'], ['override', 'Override']], st.customSystemPromptMode || 'append') + '<small><b>Append</b> keeps K1\'s file-editing, diff and tool instructions and adds your text after them. <b>Override</b> replaces the whole built-in prompt, so project file-editing and diff tools may stop working.</small></div>' +
     '<button id="setSysReset" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Reset to default</span></button>' +
     '<div class="h3">Images</div>' +
     '<label class="field"><span>Image provider</span><select id="setImgProv"><option value="">Off</option>' + S.providers.filter((p) => p.type !== 'anthropic').map((p) => '<option value="' + esc(p.id) + '"' + (p.id === st.imageProvider ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></label>' +
@@ -1942,10 +1947,12 @@ function openSettings() {
     '<div class="h3">Terminal (Termux)</div><div class="field">' + seg('setTerm', [['0', 'Off'], ['1', 'On']], st.termux ? '1' : '0') + '<small>Lets the agent run shell commands in Termux after you approve each one. Advanced.</small></div><div id="termBox"></div>' +
     '<div class="h3">Fast file access</div><div id="afBox"></div>' +
     '<div class="h3">Git</div><button id="gitId" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Identity and access tokens</span></button>' +
-    '<div class="h3">Cleanup</div><div class="kv"><span>Used by KDex Agent</span><span id="clUsed">...</span></div><div class="kv"><span>Can be cleared</span><span id="clFree">...</span></div><div class="note" style="text-align:left">Old backups, the log and unused scratch files. Chats and keys stay.</div><button id="clFreeBtn" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Free up space</span></button><button id="clPics" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Remove pictures from chats</span></button>' +
+    '<div class="h3">Cleanup</div><div class="kv"><span>Used by K1</span><span id="clUsed">...</span></div><div class="kv"><span>Can be cleared</span><span id="clFree">...</span></div><div class="note" style="text-align:left">Old backups, the log and unused scratch files. Chats and keys stay.</div><button id="clFreeBtn" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Free up space</span></button><button id="clPics" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Remove pictures from chats</span></button>' +
     '<div class="h3">Help</div><button id="diagBtn" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Diagnostics log</span></button>' +
-    '<div class="h3">About</div><div class="kv"><span>Version</span><span>' + APP_VERSION + '</span></div><div class="kv"><span>Storage</span><span>On this phone only</span></div><div class="kv"><span>Developer</span><span>Kamil Hussen (KDex)</span></div><div class="kv"><span>Source code</span><span><a class="link" href="' + REPO_URL + '" target="_blank" rel="noopener">GitHub</a></span></div><div class="kv"><span>Updates</span><span id="updState">Not checked</span></div>' +
-    '<div id="updBox" style="margin-top:10px"></div><button id="licBtn" class="btn" style="width:100%;margin-top:8px"><span class="lbl">Licenses</span></button>';
+    '<div class="h3">About</div><div class="kv"><span>Version</span><span>' + APP_VERSION + '</span></div><div class="kv"><span>Storage</span><span>On this phone only</span></div><div class="kv"><span>Developer</span><span>Joyanto Roy Chowdhury</span></div><div class="kv"><span>Updates</span><span id="updState">Not checked</span></div>' +
+    '<div id="updBox" style="margin-top:10px"></div>' +
+    '<a id="srcBtn" class="btn" href="' + REPO_URL + '" target="_blank" rel="noopener" style="width:100%;margin-top:8px;text-decoration:none;justify-content:center"><span class="lbl">Source code on GitHub</span></a>' +
+    '<button id="licBtn" class="btn" style="width:100%;margin-top:8px"><span class="lbl">Licenses</span></button>';
   drawUpdate(body); $('#licBtn', body).onclick = openLicenses;
   const bindSeg = (id, fn) => $$('#' + id + ' .btn', body).forEach((b) => b.onclick = () => { $$('#' + id + ' .btn', body).forEach((x) => x.classList.toggle('on', x === b)); fn(b.dataset.v); });
   bindSeg('setMode', (v) => { save({ mode: v }).then(() => drawRing()); }); bindSeg('setThink', (v) => save({ defaultThink: v }));
@@ -1966,7 +1973,6 @@ function openSettings() {
   $('#setImgModel').onchange = (e) => save({ imageModel: e.target.value.trim() });
   $('#setSteps').onchange = (e) => save({ maxSteps: Math.max(1, Math.min(150, Number(e.target.value) || 20)) });
   $('#setOut').onchange = (e) => save({ maxOut: Math.max(1000, Math.min(64000, Math.round(Number(e.target.value)) || 32000)) });
-  $('#setInstr').onchange = (e) => save({ instructions: e.target.value });
   $('#setSysPrompt').onchange = (e) => save({ customSystemPrompt: e.target.value });
   bindSeg('setSysMode', (v) => save({ customSystemPromptMode: v }));
   $('#setSysReset').onclick = () => {
@@ -2167,7 +2173,7 @@ async function openUsage() {
 }
 async function exportChat() {
   const msgs = (await db.byIndex('messages', 'chatId', S.chat.id)).sort((a, b) => a.id - b.id);
-  const t = msgs.filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => (m.role === 'user' ? 'You' : 'KDex') + ':\n' + (m.text || '')).join('\n\n');
+  const t = msgs.filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => (m.role === 'user' ? 'You' : 'K1') + ':\n' + (m.text || '')).join('\n\n');
   if (redactPatterns(t) !== t && !await confirmBox('Copy chat?', 'This chat has what looks like a key or token. Its text goes to the clipboard, where other apps can read it.', 'Copy')) return;
   toast(await copyText(t) ? 'Chat copied to clipboard' : 'Could not copy');
 }
@@ -2709,7 +2715,7 @@ async function reportReply(id) {
   const m = await db.get('messages', id); if (!m) return;
   if (!await confirmBox('Report this reply?', 'Use this if the reply is harmful, offensive or wrong in a dangerous way. The reply text is flagged on this phone' + (SUPPORT_EMAIL ? ' and an email draft opens so you can send it to us.' : '.'), 'Report')) return;
   m.reported = true; await db.put('messages', m);
-  if (SUPPORT_EMAIL) location.href = 'mailto:' + SUPPORT_EMAIL + '?subject=' + encodeURIComponent('KDex Agent: reported reply') + '&body=' + encodeURIComponent('Reported reply:\n\n' + (m.text || '').slice(0, 3000));
+  if (SUPPORT_EMAIL) location.href = 'mailto:' + SUPPORT_EMAIL + '?subject=' + encodeURIComponent('K1: reported reply') + '&body=' + encodeURIComponent('Reported reply:\n\n' + (m.text || '').slice(0, 3000));
   toast('Reported. Thank you.');
 }
 
@@ -2726,11 +2732,11 @@ function stripPictures(rows) {
 const BACKUP_STORES = ['kv', 'chats', 'messages', 'backups', 'usage'];
 async function exportBackup() {
   const r = await fs.pickFolder().catch(() => null); if (!r || !r.uri) return;
-  const data = { app: 'kdex-agent', version: 2, at: Date.now() };
+  const data = { app: 'k1-agent', version: 2, at: Date.now() };
   for (const st of BACKUP_STORES) data[st] = await db.all(st);
   data.kv = data.kv.filter((x) => x.key !== 'lastChat' && x.key !== 'lastPlace');
   data.messages = stripPictures(data.messages);
-  const name = 'kdex-agent-backup-' + dayKey() + '.json';
+  const name = 'k1-agent-backup-' + dayKey() + '.json';
   const text = JSON.stringify(data);
   if (text.length > 60 * 1048576) { toast('This backup would be larger than 60 MB, too big to restore. Delete some old chats first.', { kind: 'warn' }); return; }
   await fs.writeText(r.uri, name, text);
@@ -2738,7 +2744,7 @@ async function exportBackup() {
 }
 /** A backup file is only used when every part has the shape the app expects. Returns an error text or ''. */
 function backupProblem(d) {
-  if (!d || typeof d !== 'object' || d.app !== 'kdex-agent') return 'This is not a KDex Agent backup.';
+  if (!d || typeof d !== 'object' || (d.app !== 'k1-agent' && d.app !== 'kdex-agent')) return 'This is not a K1 backup.';
   for (const st of BACKUP_STORES) if (d[st] != null && !Array.isArray(d[st])) return 'The backup file is damaged (' + st + ').';
   if ((d.chats || []).some((c) => !c || typeof c.id !== 'string')) return 'The backup file is damaged (chats).';
   if ((d.messages || []).some((m) => !m || typeof m.chatId !== 'string' || typeof m.role !== 'string')) return 'The backup file is damaged (messages).';
@@ -2750,7 +2756,7 @@ async function wipeStores() {
 }
 async function importBackup() {
   const r = await fs.pickFolder().catch(() => null); if (!r || !r.uri) return;
-  const files = (await fs.list(r.uri, '')).filter((e) => !e.isDir && /^kdex-agent-backup-.*\.json$/.test(e.name)).sort((a, b) => b.name.localeCompare(a.name));
+  const files = (await fs.list(r.uri, '')).filter((e) => !e.isDir && /^k1-agent-backup-.*\.json$/.test(e.name)).sort((a, b) => b.name.localeCompare(a.name));
   if (!files.length) { toast('No backup file found in that folder.'); return; }
   const f = files[0];
   if (!await confirmBox('Restore backup?', 'Restore ' + f.name + '? Chats, notes and settings in the file replace the current ones. API keys are never in a backup; add them again if needed.', 'Restore')) return;
