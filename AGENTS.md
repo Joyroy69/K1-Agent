@@ -76,3 +76,25 @@ custom prompt.
   changes from run to run and it can never upgrade a production install. Only a
   release APK built with `KEYSTORE_BASE64` can. Compare certificates with
   `apksigner` or by reading the APK Signing Block, not by assuming.
+
+## Test builds
+
+The beta identity lives in the branch, not in the workflow: `capacitor.config.json`
+(`com.joyanto.k1agent.beta`, "K1 Beta"), `package.json` (`2.0.0-beta`) and
+`UPDATE_CHANNEL = 'beta'` in `www/js/config.js`. `release/k1-v2.0.0-beta` is the
+stamped branch; building it with the normal workflow (`workflow_dispatch`,
+`build_type=debug`) gives an APK that installs next to the real app: its own id,
+storage, provider authority and receiver permission, and no production update check.
+
+- `scripts/prepare-beta.mjs` applies that stamp to a checkout, for local builds.
+- `scripts/prepare-android.mjs` takes the application id from `capacitor.config.json`
+  (override with `K1_APP_ID`) and the label from `K1_APP_NAME`, so one workflow builds
+  both identities. Leave both unset for the real app.
+- `scripts/verify-apk.py` checks id, version, provider authorities, bundled web assets,
+  plugin classes and the v2 signature block with the standard library only.
+- `tests/v2-beta.py` covers the stamping and the beta About panel; `tests/v2-smoke.py`
+  needs `python -m http.server 4011 --directory www` running.
+
+`.github/workflows/android-beta.yml` is the dedicated beta workflow, but the token
+used in this workspace cannot write `.github/workflows/` (403 on tree creation), so
+it is not on GitHub yet; the branch build above is what produces the artifact.

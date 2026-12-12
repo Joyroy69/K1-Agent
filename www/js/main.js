@@ -15,7 +15,7 @@ import { reasoningFor, choiceLabel } from './capabilities.js';
 import * as A from './agent.js';
 import * as G from './git.js';
 import { isSecretPath, isEnvLike, maskEnv, protectionOn, scrub, redactPatterns } from './secrets.js';
-import { SUPPORT_EMAIL, APP_VERSION } from './config.js';
+import { SUPPORT_EMAIL, APP_VERSION, UPDATE_CHANNEL } from './config.js';
 import { checkUpdate, isNewer, REPO_URL } from './update.js';
 import { officeText, isOffice, isPdf, pdfText, PDF_MAX_BYTES } from './docs.js';
 import { prepareImage } from './image.js';
@@ -1307,6 +1307,12 @@ function refreshUpdate(maxAgeMs, force) {
 /** Settings > About: shows the last known update result, refreshes it quietly when it is over an hour old, and lets the user check now. */
 async function drawUpdate(body) {
   const st = $('#updState', body); const box = $('#updBox', body); if (!st || !box) return;
+  if (UPDATE_CHANNEL !== 'stable') {
+    // A beta build sits next to the real app under its own key: a production APK could not install over it.
+    st.textContent = 'Test build';
+    box.innerHTML = '<div class="note" style="text-align:left">Beta builds do not update from GitHub releases. Install a newer beta from its build page.</div>';
+    return;
+  }
   const show = (r) => {
     if (!r) { st.textContent = 'Not checked'; box.innerHTML = '<button id="updGo" class="btn" style="width:100%"><span class="lbl">Check for updates</span></button>'; }
     else if (!r.ok) { st.textContent = r.error || 'Could not check'; box.innerHTML = '<button id="updGo" class="btn" style="width:100%"><span class="lbl">Try again</span></button>'; }
@@ -1327,7 +1333,7 @@ async function drawUpdate(body) {
 }
 /** Quietly, at most every 6 hours, on start and when the app comes back to the screen. Tells the user once per new version. */
 async function autoUpdateCheck() {
-  if (!isNative) return;
+  if (!isNative || UPDATE_CHANNEL !== 'stable') return;
   const x = await refreshUpdate(UPD_AUTO_MS, false); const r = x.r;
   if (r && r.ok && r.newer && (await kvGet('updToldFor', '')) !== r.latest) { await kvSet('updToldFor', r.latest); toast('Update ' + r.latest + ' is available. See Settings > About.', { result: true }); }
 }

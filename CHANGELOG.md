@@ -5,6 +5,13 @@ All notable changes to K1 are recorded here. The format follows
 [Semantic Versioning](https://semver.org/). Each GitHub Release shows the entry
 for its version.
 
+## [2.0.0-beta]
+A test build for trying V2 while the real app stays installed.
+
+- Installs next to K1 as **K1 Beta** (`com.joyanto.k1agent.beta`) with its own storage, so nothing here touches your real chats, settings or folders, and nothing from the real app is visible in it.
+- Signed with a test key. It is not an update path for the real app, and it never offers the production APK: Settings > About shows **Test build** instead of an update check.
+- Everything in 2.0.0 is included, including Read Aloud and the new answer layout.
+
 ## [2.0.0]
 The V2 release: Read Aloud, readable answers and real model controls. Nothing from V1 is thrown away: your chats, settings, folders, keys, backups and your own system prompt are read exactly as before.
 

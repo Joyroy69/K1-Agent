@@ -9,6 +9,12 @@ if (!fs.existsSync(android)) { console.error('android/ not found. Run "npx cap a
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const versionName = process.env.APP_VERSION || pkg.version || '1.0.0';
+// The application id comes from capacitor.config.json, so a branch that carries a beta config builds
+// a beta app. A beta keeps the Java namespace but installs under its own id, so it can sit next to
+// the real app with its own storage, provider authority and receiver permission.
+const cap = JSON.parse(fs.readFileSync(path.join(root, 'capacitor.config.json'), 'utf8'));
+const appId = process.env.K1_APP_ID || cap.appId || 'com.joyanto.k1agent';
+const appName = process.env.K1_APP_NAME || '';
 // versionCode comes from the version number (1.42.0 -> 1042000), so it always rises with the version
 // and never depends on how many times the workflow ran.
 const vm = /^(\d+)\.(\d+)\.(\d+)/.exec(versionName);
@@ -118,10 +124,35 @@ if (!m.includes('android.intent.action.SEND"')) {
 if (!m.includes('K1WorkService')) m = m.replace('</application>', '    <service android:name=".K1WorkService" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>');
 write(mf, m);
 
+// 4b. name and identity the launcher shows; the beta build needs its own label and ids
+if (appName || appId !== 'com.joyanto.k1agent') {
+  const sf = path.join(res, 'values/strings.xml');
+  if (fs.existsSync(sf)) {
+    let s = read(sf);
+    if (appName) {
+      s = s.replace(/(<string name="app_name">)[^<]*(<\/string>)/, `$1${appName}$2`);
+      s = s.replace(/(<string name="title_activity_main">)[^<]*(<\/string>)/, `$1${appName}$2`);
+    }
+    s = s.replace(/(<string name="package_name">)[^<]*(<\/string>)/, `$1${appId}$2`);
+    s = s.replace(/(<string name="custom_url_scheme">)[^<]*(<\/string>)/, `$1${appId}$2`);
+    write(sf, s);
+  }
+}
+// The bridge and some plugins read appId/appName from the synced config, so keep it in step with Gradle.
+const cfgAsset = path.join(android, 'app/src/main/assets/capacitor.config.json');
+if (fs.existsSync(cfgAsset)) {
+  const c = JSON.parse(read(cfgAsset));
+  if (c.appId !== appId || (appName && c.appName !== appName)) {
+    c.appId = appId; if (appName) c.appName = appName;
+    write(cfgAsset, JSON.stringify(c));
+  }
+}
+
 // 5. gradle: version + optional release signing
 const gf = path.join(android, 'app/build.gradle');
 let g = read(gf);
 g = g.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`).replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
+g = g.replace(/(applicationId\s+)"[^"]*"/, `$1"${appId}"`);
 if (process.env.K1_KEYSTORE) {
   if (!g.includes('signingConfigs')) {
     g = g.replace('    buildTypes {',
@@ -153,4 +184,4 @@ if (useJgit || useRemote) {
 }
 
 console.log(`JGit ${useJgit ? 'on' : 'off'}, servers ${useRemote ? 'on' : 'off'}`);
-console.log(`Prepared Android project: version ${versionName} (${versionCode}), ${splashCount} splash files, signing ${process.env.K1_KEYSTORE ? 'on' : 'off'}`);
+console.log(`Prepared Android project: ${appId} ${versionName} (${versionCode}), ${splashCount} splash files, signing ${process.env.K1_KEYSTORE ? 'on' : 'off'}`);
