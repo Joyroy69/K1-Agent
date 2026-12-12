@@ -90,6 +90,9 @@ import javax.crypto.spec.GCMParameterSpec;
 })
 public class K1NativePlugin extends Plugin {
 
+    // The package the native helpers (K1Git, K1Remote) are compiled into. Derived, never hardcoded,
+    // so a build with a different application id still finds them.
+    private static final String PLUGIN_PKG = K1NativePlugin.class.getPackage().getName();
     private static final String KEY_ALIAS = "k1_chat_key";
     private static final String PREFS = "k1_secure";
     private static final int MAX_READ_BYTES = 1024 * 1024;
@@ -964,7 +967,7 @@ public class K1NativePlugin extends Plugin {
                 String rel = call.getString("path", "");
                 args.put("dir", fileFor(root, rel).getAbsolutePath());
                 System.setProperty("user.home", new File(getContext().getFilesDir(), "jgit-home").getAbsolutePath());
-                Class<?> k = Class.forName("com.joyanto.k1agent.K1Git");
+                Class<?> k = Class.forName(PLUGIN_PKG + ".K1Git");
                 java.lang.reflect.Method m = k.getMethod("run", String.class, Map.class, String.class, java.util.function.Consumer.class);
                 java.util.function.Consumer<Object[]> sink = x -> {
                     try {
@@ -1012,7 +1015,7 @@ public class K1NativePlugin extends Plugin {
                     Iterator<String> keys = a.keys();
                     while (keys.hasNext()) { String k = keys.next(); args.put(k, a.isNull(k) ? "" : String.valueOf(a.get(k))); }
                 }
-                Class<?> k = Class.forName("com.joyanto.k1agent.K1Remote");
+                Class<?> k = Class.forName(PLUGIN_PKG + ".K1Remote");
                 java.lang.reflect.Method m = k.getMethod("run", String.class, Map.class);
                 Object r = m.invoke(null, op, args);
                 Object j = toJson(r);
@@ -1032,7 +1035,7 @@ public class K1NativePlugin extends Plugin {
     @PluginMethod
     public void gitCancel(PluginCall call) {
         try {
-            Class<?> k = Class.forName("com.joyanto.k1agent.K1Git");
+            Class<?> k = Class.forName(PLUGIN_PKG + ".K1Git");
             k.getMethod("cancel", String.class).invoke(null, call.getString("id", ""));
         } catch (Throwable t) { /* nothing to cancel */ }
         call.resolve();
@@ -1760,6 +1763,38 @@ public class K1NativePlugin extends Plugin {
                 getContext().startActivity(i);
                 call.resolve();
             } catch (Exception e2) { call.reject("Could not open Android settings."); }
+        }
+    }
+
+    /**
+     * Harmless round trip used by Settings > About > Diagnostics. It answers only if the plugin is
+     * registered in the running activity and the bridge can reach a method, which a DEX class check
+     * cannot tell you. Nothing here is user data.
+     */
+    @PluginMethod
+    public void ping(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("package", ctx.getPackageName());
+            out.put("version", ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName);
+            out.put("sdk", android.os.Build.VERSION.SDK_INT);
+            out.put("git", hasClass("K1Git"));
+            out.put("remote", hasClass("K1Remote"));
+            out.put("tts", speechReady);
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    private boolean hasClass(String name) {
+        try {
+            Class.forName(PLUGIN_PKG + "." + name);
+            return true;
+        } catch (Throwable t) {
+            return false;
         }
     }
 }

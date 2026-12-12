@@ -5,6 +5,14 @@ All notable changes to K1 are recorded here. The format follows
 [Semantic Versioning](https://semver.org/). Each GitHub Release shows the entry
 for its version.
 
+## [2.0.0-beta.2]
+A second test build, fixing the one that failed on real phones.
+
+- The 2.0.0-beta build could not reach Android at all: model lists, folders, terminal, git, Read Aloud and the file pickers all failed with `"K1Native" plugin is not implemented on android`. The beta stamp renamed the Android package, which moved the app's entry point into a package where the native plugin was never registered. The package no longer changes for a test build, so the plugin is registered again.
+- Settings > About now shows an **Android bridge** state, and Diagnostics reports what the build can reach: the plugin, the git and remote helpers, the WebView and the version. When the bridge is missing, the app says so on startup and points at that screen instead of letting each feature fail on its own.
+- Read Aloud can open Android's own text-to-speech settings, to install a voice or the voice data for the language you want.
+- Nothing else changed: same chats, settings, folders, keys and custom system prompt as 2.0.0.
+
 ## [2.0.0-beta]
 A test build for trying V2 while the real app stays installed.
 

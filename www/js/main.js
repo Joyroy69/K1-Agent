@@ -1,7 +1,7 @@
 // K1 (Android) - UI layer. All data stays on this phone.
 import { $, $$, esc, uid, fmtBytes, fmtTok, ago, dayKey, dayKeyAgo, copyText } from './util.js';
 import { db, kvGet, kvSet } from './db.js';
-import { secure, fs, App, Termux, AllFiles, Work, Launch, setBars, isNative, Speech } from './native.js';
+import { secure, fs, App, Termux, AllFiles, Work, Launch, setBars, isNative, Speech, bridgeStatus } from './native.js';
 import * as D from './diag.js';
 import { highlight, langOf } from './highlight.js';
 import { diffHtml } from './diffview.js';
@@ -191,6 +191,16 @@ function currentModelId() { return $('#modelSelect').value || (S.models[0] && S.
 // ------------------------------------------------------------ boot
 async function boot() {
   window.__stage = 'boot'; D.install(); fitViewport();
+  // A build whose plugins never reached the bridge still renders; say so at once instead of letting
+  // every native feature fail one by one with Capacitor's own wording.
+  if (isNative) {
+    bridgeStatus().then((b) => {
+      S.bridge = b;
+      if (b.ok) return;
+      D.log('error', 'Native bridge unavailable: ' + (b.error || 'K1Native did not answer'));
+      toast('This build cannot reach its Android bridge. See Settings > About > Diagnostics.');
+    });
+  }
   S.settings = await A.getSettings(); applyTheme(); CI.onBuild((w) => drawCi(w));
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   window.__stage = 'settings-ok';
@@ -2225,10 +2235,17 @@ function openSettings() {
     '<div class="h3">Cleanup</div><div class="kv"><span>Used by K1</span><span id="clUsed">...</span></div><div class="kv"><span>Can be cleared</span><span id="clFree">...</span></div><div class="note" style="text-align:left">Old backups, the log and unused scratch files. Chats and keys stay.</div><button id="clFreeBtn" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Free up space</span></button><button id="clPics" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Remove pictures from chats</span></button>' +
     '<div class="h3">Help</div><button id="diagBtn" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Diagnostics log</span></button>' +
     '<div class="h3">About</div><div class="kv"><span>Version</span><span>' + APP_VERSION + '</span></div><div class="kv"><span>Storage</span><span>On this phone only</span></div><div class="kv"><span>Developer</span><span>Joyanto Roy Chowdhury</span></div><div class="kv"><span>Updates</span><span id="updState">Not checked</span></div>' +
+    '<div class="kv"><span>Android bridge</span><span id="brState">Checking...</span></div>' +
     '<div id="updBox" style="margin-top:10px"></div>' +
     '<a id="srcBtn" class="btn" href="' + REPO_URL + '" target="_blank" rel="noopener" style="width:100%;margin-top:8px;text-decoration:none;justify-content:center"><span class="lbl">Source code on GitHub</span></a>' +
-    '<button id="licBtn" class="btn" style="width:100%;margin-top:8px"><span class="lbl">Licenses</span></button>';
-  drawUpdate(body); $('#licBtn', body).onclick = openLicenses;
+    '<button id="licBtn" class="btn" style="width:100%;margin-top:8px"><span class="lbl">Licenses</span></button>' +
+    '<button id="brBtn" class="btn" style="width:100%;margin-top:8px"><span class="lbl">Diagnostics</span></button>';
+  drawUpdate(body); $('#licBtn', body).onclick = openLicenses; $('#brBtn', body).onclick = openBridgeDiag;
+  bridgeStatus().then((b) => {
+    const el = $('#brState', body); if (!el) return;
+    el.textContent = b.ok ? 'Ready' : b.native ? 'Unavailable' : 'Not applicable';
+    if (!b.ok && b.native) el.className = 'err';
+  });
   const bindSeg = (id, fn) => $$('#' + id + ' .btn', body).forEach((b) => b.onclick = () => { $$('#' + id + ' .btn', body).forEach((x) => x.classList.toggle('on', x === b)); fn(b.dataset.v); });
   bindSeg('setMode', (v) => { save({ mode: v }).then(() => drawRing()); }); bindSeg('setThink', (v) => save({ defaultThink: v }));
   const redrawMessages = () => S.msgCache.forEach((m) => { if (S.els.get(m.id)) renderMsg(m); });
@@ -2416,6 +2433,31 @@ function save(p) {
   S.settings = { ...S.settings, ...p };
   saveChain = saveChain.then(() => A.saveSettings(p)).catch(() => {});
   return saveChain;
+}
+
+/** Settings > About > Diagnostics: what the running app can actually reach, without any user data. */
+async function openBridgeDiag() {
+  const body = sheet('Diagnostics', { back: openSettings });
+  body.innerHTML = '<div class="note">Checking the Android side...</div>';
+  const b = await bridgeStatus();
+  const row = (k, v) => '<div class="kv"><span>' + esc(k) + '</span><span>' + esc(String(v)) + '</span></div>';
+  const yes = (x) => (x ? 'Available' : 'Missing');
+  body.innerHTML =
+    '<div class="h3">Build</div>' +
+    row('Version', APP_VERSION) +
+    row('Variant', UPDATE_CHANNEL === 'beta' ? 'Test build' : 'Stable') +
+    row('Application id', b.package || 'unknown') +
+    row('Android', b.sdk ? 'API ' + b.sdk : 'not available') +
+    row('Capacitor', b.capacitor || 'unknown') +
+    '<div class="h3">Native bridge</div>' +
+    row('Runtime', b.native ? 'Android WebView' : 'Browser') +
+    row('K1Native', b.ok ? 'Available' : (b.native ? 'Unavailable' : 'Not applicable')) +
+    row('K1Git', b.native ? yes(b.git) : 'Not applicable') +
+    row('K1Remote', b.native ? yes(b.remote) : 'Not applicable') +
+    row('Text to speech', b.native ? yes(b.tts) : 'Not applicable') +
+    (b.error ? '<div class="note" style="text-align:left;color:#e5484d">' + esc(b.error) + '</div>' : '') +
+    '<div class="note" style="text-align:left">No keys, chats, files or provider addresses are shown here. ' +
+    'If K1Native is missing, nothing that talks to the phone can work: reinstall a build that registers it.</div>';
 }
 
 /** What the app did and what failed. Tokens and keys are masked, so the text is safe to share. */

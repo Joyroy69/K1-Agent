@@ -127,19 +127,31 @@ try:
     check('beta version', "APP_VERSION = '2.0.0-beta'" in cfg)
     check('beta update channel', "UPDATE_CHANNEL = 'beta'" in cfg)
 
+    # The Gradle namespace is taken from capacitor.config.json when the Android project is created,
+    # and the manifest resolves .MainActivity against it, so the config must keep the production id.
     cap = json.loads(read(os.path.join(proj, 'capacitor.config.json')))
-    check('beta capacitor appId', cap.get('appId') == BETA_ID, cap.get('appId'))
-    check('beta capacitor appName', cap.get('appName') == 'K1 Beta', cap.get('appName'))
+    check('capacitor config stays production', cap.get('appId') == 'com.joyanto.k1agent', cap.get('appId'))
+    check('capacitor name stays production', cap.get('appName') == 'K1', cap.get('appName'))
+    marker = json.loads(read(os.path.join(proj, 'k1-beta.json')))
+    check('beta marker appId', marker.get('appId') == BETA_ID, marker)
+    check('beta marker appName', marker.get('appName') == 'K1 Beta', marker)
 
-    r = node(ANDROID_SPEC, proj, {'K1_APP_ID': BETA_ID, 'K1_APP_NAME': 'K1 Beta', 'APP_VERSION': '2.0.0-beta'})
+    r = node(ANDROID_SPEC, proj, {'APP_VERSION': '2.0.0-beta.2'})
     check('prepare-android runs', r.returncode == 0, r.stderr.strip()[:200])
 
     gradle = read(os.path.join(proj, 'android', 'app', 'build.gradle'))
     check('gradle applicationId', 'applicationId "%s"' % BETA_ID in gradle)
-    check('gradle versionName', 'versionName "2.0.0-beta"' in gradle)
-    check('gradle versionCode above V1', 'versionCode 2000000' in gradle, gradle[:200])
-    check('java namespace untouched', 'package com.joyanto.k1agent;' in read(os.path.join(
-        proj, 'android', 'app', 'src', 'main', 'java', 'com', 'joyanto', 'k1agent', 'MainActivity.java')))
+    check('gradle namespace stays production', 'namespace "com.joyanto.k1agent"' in gradle, gradle[:200])
+    check('gradle versionName', 'versionName "2.0.0-beta.2"' in gradle)
+    check('gradle versionCode counts the beta', 'versionCode 2000002' in gradle, gradle[:200])
+
+    java_base = os.path.join(proj, 'android', 'app', 'src', 'main', 'java')
+    activity_path = os.path.join(java_base, 'com', 'joyanto', 'k1agent', 'MainActivity.java')
+    activity = read(activity_path)
+    check('MainActivity in the namespace package', 'package com.joyanto.k1agent;' in activity, activity[:120])
+    check('MainActivity registers the plugin', 'registerPlugin(K1NativePlugin.class)' in activity)
+    mains = [os.path.join(d, f) for d, _s, fs in os.walk(java_base) for f in fs if f == 'MainActivity.java']
+    check('exactly one MainActivity', len(mains) == 1, mains)
 
     strings = read(os.path.join(proj, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml'))
     check('launcher name', '<string name="app_name">K1 Beta</string>' in strings, strings)
@@ -150,33 +162,6 @@ try:
     check('synced config appId', synced.get('appId') == BETA_ID, synced.get('appId'))
     check('synced config appName', synced.get('appName') == 'K1 Beta', synced.get('appName'))
 
-    # a branch that already carries the beta config (what `npx cap add android` turns into a project)
-    branch = os.path.join(tmp, 'branch')
-    fake_project(branch)
-    cap_path = os.path.join(branch, 'capacitor.config.json')
-    capj = json.loads(read(cap_path))
-    capj['appId'] = BETA_ID
-    capj['appName'] = 'K1 Beta'
-    with open(cap_path, 'w', encoding='utf-8') as f:
-        json.dump(capj, f, indent=2)
-    strings_path = os.path.join(branch, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml')
-    with open(strings_path, 'w', encoding='utf-8') as f:
-        f.write('''<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">K1 Beta</string>
-    <string name="title_activity_main">K1 Beta</string>
-    <string name="package_name">%s</string>
-    <string name="custom_url_scheme">%s</string>
-</resources>
-''' % (BETA_ID, BETA_ID))
-    node(ANDROID_SPEC, branch, {'APP_VERSION': '2.0.0-beta'})
-    gb = read(os.path.join(branch, 'android', 'app', 'build.gradle'))
-    check('config drives applicationId', 'applicationId "%s"' % BETA_ID in gb, gb[:200])
-    check('config drives versionCode', 'versionCode 2000000' in gb and 'versionName "2.0.0-beta"' in gb)
-    check('beta label kept', 'K1 Beta' in read(strings_path))
-    sb = json.loads(read(os.path.join(branch, 'android', 'app', 'src', 'main', 'assets', 'capacitor.config.json')))
-    check('beta bridge config kept', sb.get('appId') == BETA_ID, sb.get('appId'))
-
     # the production path must be untouched by all of the above
     plain = os.path.join(tmp, 'plain')
     fake_project(plain)
@@ -186,6 +171,7 @@ try:
     check('production version kept', 'versionName "2.0.0"' in g2 and 'versionCode 2000000' in g2)
     s2 = read(os.path.join(plain, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml'))
     check('production launch name kept', '<string name="app_name">K1</string>' in s2, s2)
+    check('production has no beta marker', not os.path.exists(os.path.join(plain, 'k1-beta.json')))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
