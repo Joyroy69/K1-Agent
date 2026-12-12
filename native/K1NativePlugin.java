@@ -57,6 +57,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import java.util.Locale;
 import android.graphics.Color;
 import android.provider.OpenableColumns;
 import java.io.ByteArrayOutputStream;
@@ -92,6 +99,16 @@ public class K1NativePlugin extends Plugin {
 
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private final Map<String, HttpURLConnection> connections = new ConcurrentHashMap<>();
+
+    // ------------------------------------------------------------------ Read Aloud (offline TextToSpeech)
+    private TextToSpeech speech;
+    private boolean speechReady;
+    private boolean speechFailed;
+    private String speechError = "";
+    private final List<Runnable> speechPending = new ArrayList<>();
+    private final Map<String, PluginCall> speechCalls = new ConcurrentHashMap<>();
+    private AudioFocusRequest focusRequest;
+    private BroadcastReceiver noisyReceiver;
 
     // ------------------------------------------------------------------ Termux bridge (optional, off by default)
 
@@ -892,11 +909,23 @@ public class K1NativePlugin extends Plugin {
     protected void handleOnPause() {
         super.handleOnPause();
         inForeground = false;
+        // Read Aloud is a foreground feature: leaving the app stops it and releases audio focus.
+        if (!speechCalls.isEmpty()) { stopSpeech(); notifySpeech("stopped", "", "app went to the background"); }
         if (workActive && getActivity() != null) {
             getActivity().runOnUiThread(() -> {
                 try { getBridge().getWebView().resumeTimers(); } catch (Throwable t) { /* ignore */ }
             });
         }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        try { if (noisyReceiver != null) getContext().unregisterReceiver(noisyReceiver); } catch (Exception e) { /* not registered */ }
+        noisyReceiver = null;
+        stopSpeech();
+        if (speech != null) { try { speech.shutdown(); } catch (Exception e) { /* already gone */ } }
+        speech = null;
+        super.handleOnDestroy();
     }
 
     // ------------------------------------------------------------------ Native Git (JGit), reached by reflection so the app builds and runs without it
@@ -1522,5 +1551,215 @@ public class K1NativePlugin extends Plugin {
                 call.reject(String.valueOf(e.getMessage()));
             }
         });
+    }
+
+    // ------------------------------------------------------------------ Read Aloud
+
+    /** Runs `run` once the engine is ready; rejects the call when the phone has no usable engine. */
+    private void withSpeech(final PluginCall call, final Runnable run) {
+        if (speechReady) { run.run(); return; }
+        if (speechFailed) { call.reject(speechError); return; }
+        speechPending.add(new Runnable() {
+            @Override public void run() { if (speechReady) run.run(); else call.reject(speechError); }
+        });
+        if (speech != null) return;
+        getActivity().runOnUiThread(new Runnable() {
+            @Override public void run() {
+                speech = new TextToSpeech(getContext(), new TextToSpeech.OnInitListener() {
+                    @Override public void onInit(int status) {
+                        if (status == TextToSpeech.SUCCESS) {
+                            speechReady = true;
+                            speech.setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                            speech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                                @Override public void onStart(String id) { notifySpeech("start", id, ""); }
+                                @Override public void onDone(String id) { finishSpeech(id, true, ""); }
+                                @Override public void onError(String id) { finishSpeech(id, false, "The voice could not read this text."); }
+                                @Override public void onError(String id, int code) { finishSpeech(id, false, "Speech error " + code + "."); }
+                                @Override public void onStop(String id, boolean interrupted) { finishSpeech(id, true, ""); }
+                            });
+                            if (noisyReceiver == null) {
+                                noisyReceiver = new BroadcastReceiver() {
+                                    @Override public void onReceive(Context c, Intent i) {
+                                        stopSpeech();
+                                        notifySpeech("stopped", "", "audio device disconnected");
+                                    }
+                                };
+                                try {
+                                    getContext().registerReceiver(noisyReceiver, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+                                } catch (Exception e) { noisyReceiver = null; }
+                            }
+                        } else {
+                            speechFailed = true;
+                            speechError = "Text to speech is not available on this phone. Install a voice in Android Settings > Text-to-speech.";
+                        }
+                        List<Runnable> todo = new ArrayList<>(speechPending);
+                        speechPending.clear();
+                        for (Runnable r : todo) r.run();
+                    }
+                });
+            }
+        });
+    }
+
+    private void notifySpeech(String event, String id, String detail) {
+        JSObject ev = new JSObject();
+        ev.put("event", event);
+        ev.put("id", id);
+        ev.put("detail", detail);
+        notifyListeners("tts", ev);
+    }
+
+    private void finishSpeech(String id, boolean ok, String error) {
+        PluginCall c = speechCalls.remove(id);
+        if (c != null) {
+            if (ok) c.resolve(new JSObject()); else c.reject(error);
+        }
+        if (speechCalls.isEmpty()) {
+            abandonFocus();
+            notifySpeech(ok ? "done" : "error", id, error);
+        }
+    }
+
+    private void requestFocus() {
+        try {
+            AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                if (focusRequest == null) {
+                    focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                            .setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                            .build();
+                }
+                am.requestAudioFocus(focusRequest);
+            } else {
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+            }
+        } catch (Exception e) { /* focus is a courtesy: speech still works */ }
+    }
+
+    private void abandonFocus() {
+        try {
+            AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) am.abandonAudioFocusRequest(focusRequest);
+            else if (Build.VERSION.SDK_INT < 26) am.abandonAudioFocus(null);
+        } catch (Exception e) { /* ignore */ }
+    }
+
+    private void stopSpeech() {
+        if (speech != null) { try { speech.stop(); } catch (Exception e) { /* already stopped */ } }
+        List<PluginCall> pending = new ArrayList<>(speechCalls.values());
+        speechCalls.clear();
+        for (PluginCall c : pending) { try { c.resolve(new JSObject()); } catch (Exception e) { /* gone */ } }
+        abandonFocus();
+    }
+
+    /** Installed voices only: a voice that needs the network is never offered. */
+    @PluginMethod
+    public void ttsVoices(final PluginCall call) {
+        withSpeech(call, new Runnable() {
+            @Override public void run() {
+                JSObject out = new JSObject();
+                out.put("available", true);
+                out.put("engine", speech.getDefaultEngine() == null ? "" : speech.getDefaultEngine());
+                JSArray list = new JSArray();
+                try {
+                    Set<Voice> voices = speech.getVoices();
+                    if (voices != null) {
+                        for (Voice v : voices) {
+                            if (v.isNetworkConnectionRequired()) continue;
+                            Set<String> f = v.getFeatures();
+                            if (f != null && f.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                            JSObject j = new JSObject();
+                            j.put("id", v.getName());
+                            j.put("name", v.getName());
+                            j.put("lang", v.getLocale().toLanguageTag());
+                            j.put("local", true);
+                            list.put(j);
+                        }
+                    }
+                } catch (Exception e) { /* an engine without voice details still speaks */ }
+                out.put("voices", list);
+                call.resolve(out);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void ttsSpeak(final PluginCall call) {
+        final String text = call.getString("text", "");
+        if (text == null || text.trim().isEmpty()) { call.reject("Nothing to read."); return; }
+        withSpeech(call, new Runnable() {
+            @Override public void run() {
+                getActivity().runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            String id = call.getString("id", "");
+                            if (id == null || id.isEmpty()) id = "u" + System.nanoTime();
+                            String voiceId = call.getString("voiceId", "");
+                            if (voiceId != null && !voiceId.isEmpty()) {
+                                boolean found = false;
+                                Set<Voice> voices = speech.getVoices();
+                                if (voices != null) {
+                                    for (Voice v : voices) {
+                                        if (voiceId.equals(v.getName())) { speech.setVoice(v); found = true; break; }
+                                    }
+                                }
+                                if (!found) call.reject("That voice is no longer installed. Pick another in Settings > Chat > Read Aloud.");
+                            } else {
+                                String lang = call.getString("lang", "");
+                                int r = TextToSpeech.LANG_AVAILABLE;
+                                if ("bn".equals(lang)) r = speech.setLanguage(new Locale("bn", "BD"));
+                                else if ("en".equals(lang)) r = speech.setLanguage(Locale.US);
+                                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                                    call.reject("bn".equals(lang)
+                                            ? "Bengali voice data is not installed. Open Android Settings > Text-to-speech to install it."
+                                            : "The English voice is not installed. Open Android Settings > Text-to-speech to install it.");
+                                    return;
+                                }
+                            }
+                            Double rate = call.getDouble("rate", 1.0);
+                            speech.setSpeechRate((float) Math.max(0.5, Math.min(2.5, rate == null ? 1.0 : rate)));
+                            requestFocus();
+                            speechCalls.put(id, call);
+                            if (speech.speak(text, TextToSpeech.QUEUE_FLUSH, new Bundle(), id) != TextToSpeech.SUCCESS) {
+                                speechCalls.remove(id);
+                                call.reject("The phone could not start speech.");
+                            }
+                        } catch (Exception e) {
+                            call.reject(String.valueOf(e.getMessage()));
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    @PluginMethod
+    public void ttsStop(PluginCall call) {
+        stopSpeech();
+        call.resolve();
+    }
+
+    /** Android's own voice installer: where the user adds offline language data. */
+    @PluginMethod
+    public void ttsSettings(PluginCall call) {
+        try {
+            Intent i = new Intent("com.android.settings.TTS_SETTINGS");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            try {
+                Intent i = new Intent(Settings.ACTION_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+                call.resolve();
+            } catch (Exception e2) { call.reject("Could not open Android settings."); }
+        }
     }
 }

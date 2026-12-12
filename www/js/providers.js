@@ -1,6 +1,8 @@
 // Provider adapters (run on the phone, calling the provider directly with the user's own key).
 //
-// stream({ provider, apiKey, apiModel, system, messages, tools, maxTokens, think, signal })
+// stream({ provider, apiKey, apiModel, system, messages, tools, maxTokens, think, reasoning, signal })
+// `reasoning` is the validated capability payload for this model ({ effort } or { budget } or
+// { mode:'adaptive'|'off' }); when it is absent the legacy `think` level is mapped instead.
 // is an async generator yielding:
 //   { t:'delta', text }                    answer text
 //   { t:'thought', text }                  reasoning text
@@ -116,12 +118,12 @@ export function tokenCap(text, current) {
 }
 
 async function* openaiStream(o) {
-  const { provider, apiKey, apiModel, system, messages, tools, think, signal } = o;
+  const { provider, apiKey, apiModel, system, messages, tools, think, reasoning: reasonOpt, signal } = o;
   let maxTokens = o.maxTokens;
   const base = trimBase(provider.baseUrl);
   const isOpenAI = /api\.openai\.com/.test(base);
   const passReasoning = /deepseek/i.test(base) || provider.passReasoning === true;
-  const flags = { usage: true, effort: EFFORT[think] || '', maxParam: isOpenAI ? 'max_completion_tokens' : 'max_tokens' };
+  const flags = { usage: true, effort: (reasonOpt === undefined ? (EFFORT[think] || '') : ((reasonOpt && reasonOpt.effort) || '')), maxParam: isOpenAI ? 'max_completion_tokens' : 'max_tokens' };
   const msgs = openaiMessages(system, messages, passReasoning);
 
   let res = null;
@@ -229,12 +231,24 @@ function anthropicMessages(messages, withThinking) {
 }
 
 async function* anthropicStream(o) {
-  const { provider, apiKey, apiModel, system, messages, tools, think, signal } = o;
+  const { provider, apiKey, apiModel, system, messages, tools, think, reasoning: reasonOpt, signal } = o;
   let maxTokens = o.maxTokens;
   const base = trimBase(provider.baseUrl);
   // Newer Claude models accept only adaptive thinking; older ones only a token budget. Try adaptive first, then the budget, then none.
-  let mode = BUDGET[think] ? (THINK_MODE.get(apiModel) || 'adaptive') : 'off';
-  let thinkOn = mode !== 'off';
+  // `reasoning` comes from the capability table: it is exact for this model, so it wins over the legacy level.
+  // `reasoning` undefined = no capability data for this model, so the legacy level applies.
+  // An object (even empty) is the exact payload: it must win, so nothing is inferred.
+  const rp = reasonOpt === undefined ? null : reasonOpt;
+  let budget = 0;
+  let mode = 'off';
+  if (rp) {
+    budget = rp.budget || 0;
+    mode = rp.mode === 'adaptive' ? 'adaptive' : rp.mode === 'off' ? 'off' : budget ? 'budget' : 'off';
+  } else if (BUDGET[think]) {
+    budget = BUDGET[think];
+    mode = THINK_MODE.get(apiModel) || 'adaptive';
+  }
+let thinkOn = mode !== 'off';
 
   let res = null;
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -256,19 +270,19 @@ async function* anthropicStream(o) {
     }
     if (mode === 'adaptive') {
       body.thinking = { type: 'adaptive' };
-      body.output_config = { effort: EFFORT[think] };
+      if (EFFORT[think]) body.output_config = { effort: EFFORT[think] };
     } else if (mode === 'budget') {
-      body.thinking = { type: 'enabled', budget_tokens: BUDGET[think] };
-      body.max_tokens = Math.max(body.max_tokens, BUDGET[think] + 2048);
+      body.thinking = { type: 'enabled', budget_tokens: budget };
+      body.max_tokens = Math.max(body.max_tokens, budget + 2048);
     }
     res = await httpStream({
       url: base + '/v1/messages', method: 'POST', signal,
       headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    if (res.status < 400) { if (BUDGET[think]) THINK_MODE.set(apiModel, mode); break; }
+    if (res.status < 400) { if (budget || rp) THINK_MODE.set(apiModel, mode); break; }
     const text = await readAll(res.body);
-    if (mode === 'adaptive' && (res.status === 400 || res.status === 422) && /thinking|adaptive|effort|output_config/i.test(text)) { mode = 'budget'; continue; } // an older model: use a token budget
+    if (mode === 'adaptive' && !rp && (res.status === 400 || res.status === 422) && /thinking|adaptive|effort|output_config/i.test(text)) { mode = 'budget'; continue; } // an older model: use a token budget // an older model: use a token budget
     if (thinkOn && (res.status === 400 || res.status === 422) && /thinking|budget/i.test(text)) {
       thinkOn = false; mode = 'off'; THINK_MODE.set(apiModel, 'off');
       yield { t: 'notice', text: 'This model does not support thinking. Answering without it.' };

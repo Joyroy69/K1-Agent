@@ -5,6 +5,41 @@ All notable changes to K1 are recorded here. The format follows
 [Semantic Versioning](https://semver.org/). Each GitHub Release shows the entry
 for its version.
 
+## [2.0.0]
+The V2 release: Read Aloud, readable answers and real model controls. Nothing from V1 is thrown away: your chats, settings, folders, keys, backups and your own system prompt are read exactly as before.
+
+### Read Aloud
+- New **Settings > Voice > Read aloud** switch, off by default. While it is off nothing is spoken and no speaker button appears anywhere.
+- **Read new answers automatically** speaks each finished answer once, and only when the switch above is on.
+- A speaker button on every answer reads it from the first paragraph. While it plays you get Pause, Resume and Stop, and starting another answer cancels the previous one.
+- Only the answer is spoken: headings, tables, lists and code fences are turned into sentences, and thinking text, tool output and token counts never are.
+- Works offline with the voices installed on the phone. Bengali and English voices are both listed next to "Automatic".
+
+### Answers that read well
+- Markdown tables render as tables: each header stays on one line, columns line up, empty cells are kept and a wide table scrolls inside its own box instead of pushing the page sideways.
+- Copy as Markdown and Copy as CSV on every table; Copy on every code block copies the exact source.
+- Calmer typography: body text at about 16px with comfortable line height, headings close to body size, modest paragraph spacing and long words that wrap.
+- Every answer keeps its actions (copy, retry, read aloud) plus an overflow menu (Markdown, Share, Report). Completed answers fold their reasoning into one compact line.
+
+### Thinking, and model controls that tell the truth
+- Reasoning effort and thinking visibility are separate settings; neither touches your own system prompt.
+- The lightbulb now opens a scrollable sheet showing the model, the current choice, what it applies to, and a one-line explanation per level. The bulb label updates as soon as you pick.
+- Only options the provider actually supports are offered, per provider, endpoint and exact model: Auto, Minimal, Low, Medium, High, XHigh/Max, Adaptive or a numeric budget. Models with no verified data stay on provider-managed behaviour with a plain explanation, and models that always reason say so instead of offering a fake Off.
+- The choice is sent in the real request body, saved per chat and per model, restored when you switch back, and recorded on each answer. A change made while an answer is streaming applies to the next message.
+
+### Streaming and scrolling
+- **Settings > Chat > Show text as it arrives**: Instant, Smooth (default) or Readable. Only the screen is paced; the connection is never slowed.
+- **Show full response** reveals everything already received. The finished answer always matches the model's full reply.
+- The view follows new text only while you are at the bottom. Scroll up and it stays where you put it, with a **Jump to latest** button to come back.
+- Scrolling up is no longer undone by a burst of new text, and the reading position is kept when the reasoning card folds away.
+
+### Recent chats
+- Older chats that stored only a thinking level are migrated the first time you open them: High stays High, Off becomes Auto, and a level the model does not support falls back to Auto with the sheet showing it.
+
+### Update check
+- A check that never answers now gives up after 15 seconds and reports it, instead of leaving the button on "Checking..." for ever.
+- A failed check with nothing saved shows the reason ("No connection", "GitHub answered 503") instead of "Not checked". A saved answer keeps its download link when a later check fails.
+
 ## [1.55.0]
 First release as K1.
 ### New identity

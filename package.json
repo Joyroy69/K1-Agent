@@ -1,6 +1,6 @@
 {
   "name": "k1-agent",
-  "version": "1.55.0",
+  "version": "2.0.0",
   "private": true,
   "description": "K1 for Android: a private AI assistant that works inside a folder you choose. Bring your own API key; no server.",
   "scripts": {

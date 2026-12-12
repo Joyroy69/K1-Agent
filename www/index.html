@@ -73,6 +73,10 @@ setTimeout(function(){if(window.__stage!=='ready')show('Startup is taking too lo
 <symbol id="i-warn" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M10.36 3.59L2.26 17.12a1.91 1.91 0 0 0 1.64 2.87h16.21a1.91 1.91 0 0 0 1.64-2.87L13.64 3.59a1.91 1.91 0 0 0-3.28 0z"/><path d="M12 16.5h.01"/></g></symbol>
 <symbol id="i-bug" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9V8a3 3 0 0 1 6 0v1"/><path d="M8 9h8a6 6 0 0 1 1 3v3a5 5 0 0 1-10 0v-3a6 6 0 0 1 1-3"/><path d="M3 13h4M17 13h4M12 20v-6M4 19l3.35-2M20 19l-3.35-2M8 4l1.5 1.5M16 4l-1.5 1.5"/></g></symbol>
 <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4M6 5h11l-2 4 2 4H6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 10v4h3l4 3V7L7 10H4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.8a7.4 7.4 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="7" y="5" width="3.6" height="14" rx="1.2" fill="currentColor"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.2" fill="currentColor"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18" cy="12" r="1.7" fill="currentColor"/></symbol>
 </defs></svg>
 
 <div id="app" class="app">
@@ -110,18 +114,12 @@ setTimeout(function(){if(window.__stage!=='ready')show('Startup is taking too lo
     </div>
 
     <div id="messages" class="messages"></div>
+    <button id="jumpBtn" class="jump hidden" type="button" aria-label="Jump to the latest message"><span>Jump to latest</span></button>
     <div id="approveBar" class="approve-bar hidden"><span id="approveText" class="lbl"></span><button id="approveAll" class="btn primary sm" type="button"><span class="lbl">Allow all</span></button></div>
 
     <div id="netLine" class="netline hidden" role="status"></div>
     <div id="runStrip" class="runstrip hidden" role="status"></div>
     <div id="exitHint" class="exithint" role="status">Press Back again to exit</div>
-    <div id="thinkMenu" class="menu hidden" role="menu">
-      <div class="hd">Thinking (this chat)</div>
-      <button type="button" class="it" data-think="off"><b>Off</b><small>Fastest and cheapest</small></button>
-      <button type="button" class="it" data-think="low"><b>Low</b><small>Short thinking, small extra cost</small></button>
-      <button type="button" class="it" data-think="medium"><b>Medium</b><small>Balanced thinking for most tasks</small></button>
-      <button type="button" class="it" data-think="high"><b>High</b><small>Deep thinking, costs more</small></button>
-    </div>
 
     <form id="composer" class="composer">
       <div id="queueBar" class="queuebar hidden"></div>

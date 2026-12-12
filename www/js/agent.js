@@ -3,6 +3,7 @@
 import { db, kvGet, kvSet } from './db.js';
 import { secure, fs } from './native.js';
 import { stream, complete } from './providers.js';
+import { reasoningFor, payloadFor, reasoningKey } from './capabilities.js';
 import { TOOLS, WRITE_TOOLS, BINARY_EXT, runRead, planWrite, applyWrite, undoBackup, globRe } from './tools.js';
 import { estimateTokens, uid, dayKey } from './util.js';
 import { isRepo, resetGitCache } from './git.js';
@@ -70,7 +71,7 @@ const PLAN_TOOL = {
     required: ['steps'],
   },
 };
-export const defaults = { theme: 'system', mode: 'balanced', maxSteps: 20, autoApply: false, autoDefault: false, maxOut: 32000, autoLearn: true, defaultModel: '', defaultThink: 'off', termux: false, gitTokenTermux: true, protectSecrets: true, outsideAsk: 'server', quietToasts: true, imageProvider: '', imageModel: '', customSystemPrompt: '', customSystemPromptMode: 'append' };
+export const defaults = { theme: 'system', mode: 'balanced', maxSteps: 20, autoApply: false, autoDefault: false, maxOut: 32000, autoLearn: true, defaultModel: '', defaultThink: 'off', termux: false, gitTokenTermux: true, protectSecrets: true, outsideAsk: 'server', quietToasts: true, imageProvider: '', imageModel: '', customSystemPrompt: '', customSystemPromptMode: 'append', thinkVisible: 'auto', thinkAutoCollapse: true, thinkDuration: true, thinkSpeed: 'smooth', streamMode: 'smooth', ttsOn: false, ttsAuto: false, ttsVoice: '', ttsRate: 1, reasoningByModel: {} };
 
 export async function getSettings() {
   const st = await kvGet('settings', {});
@@ -222,6 +223,33 @@ async function readK1(folder) {
     } catch (e) { /* no file or unreadable */ }
   }
   return '';
+}
+
+
+/**
+ * The reasoning choice for this chat and model. Saved per conversation, provider, endpoint and
+ * model; a model we have no verified data for always falls back to Auto (send nothing).
+ */
+export function reasoningChoice(chat, provider, apiModel, settings) {
+  const key = reasoningKey(provider, apiModel);
+  const caps = reasoningFor(provider, apiModel);
+  const known = new Set(caps.options.map((o) => o.id));
+  const saved = chat && chat.reasoning && chat.reasoning.key === key ? chat.reasoning.id : null;
+  const pref = settings && settings.reasoningByModel ? settings.reasoningByModel[key] : null;
+  let id = saved || pref || 'auto';
+  if (!known.has(id)) id = 'auto';
+  return { key, id, caps, payload: payloadFor(caps, id) };
+}
+
+/** Old chats stored a bare level in chat.think; translate it once, without inventing support. */
+export function migrateThink(chat, provider, apiModel) {
+  if (!chat || chat.reasoning) return chat;
+  const caps = reasoningFor(provider, apiModel);
+  const known = new Set(caps.options.map((o) => o.id));
+  const legacy = String(chat.think || 'off');
+  const id = legacy === 'off' ? 'auto' : legacy;
+  chat.reasoning = { key: reasoningKey(provider, apiModel), id: known.has(id) ? id : 'auto' };
+  return chat;
 }
 
 /**
@@ -492,6 +520,9 @@ export async function runTurn(ctx) {
   const rt = await runtimeFor(ctx.modelId);
   const memory = await getMemory();
   const think = ctx.think || 'off';
+  migrateThink(chat, rt.provider, rt.apiModel); // V1 chats carry a bare level, never a keyed choice
+  // Snapshot the reasoning setting for this generation: changing it mid-stream applies next turn.
+  const reason = reasoningChoice(chat, rt.provider, rt.apiModel, settings);
 
   await repairHistory(chat.id);
   if (!scratch) { forgetSecrets(folder); resetGitCache(folder); } // Termux or another tool may have changed the repository since the last turn
@@ -537,7 +568,8 @@ export async function runTurn(ctx) {
       }
     }
     let built = await buildContext(chat, rt, folder, settings, memory, scale);
-    const asst = { chatId: chat.id, role: 'assistant', text: '', thought: '', thinkMs: 0, calls: [], model: rt.model.id, status: 'streaming', tin: 0, tout: 0, at: Date.now() };
+    const asst = { chatId: chat.id, role: 'assistant', text: '', thought: '', thinkMs: 0, calls: [], model: rt.model.id, status: 'streaming', tin: 0, tout: 0, at: Date.now(),
+      reasoningChoice: reason.id, reasoningKey: reason.key };
     asst.id = await db.put('messages', asst);
     ui.onAssistant(asst);
 
@@ -550,7 +582,7 @@ export async function runTurn(ctx) {
       try {
         for await (const ev of stream({
           provider: rt.provider, apiKey: rt.apiKey, apiModel: rt.apiModel, system: built.system, messages: built.messages,
-          tools: toolsRun, maxTokens, think, signal,
+          tools: toolsRun, maxTokens, think, reasoning: reason.caps && reason.caps.supported ? (reason.payload || {}) : undefined, signal,
         })) {
           if (ev.t === 'thought') {
             if (!thinkStart) thinkStart = Date.now();

@@ -91,6 +91,10 @@ if (!m.includes('com.termux.permission.RUN_COMMAND')) {
 if (!m.includes('MANAGE_EXTERNAL_STORAGE')) {
   m = m.replace('<application', '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n    <application');
 }
+// Read Aloud: Android 11+ only lists a TTS engine when the app declares what it is looking for.
+if (!m.includes('android.intent.action.TTS_SERVICE')) {
+  m = m.replace('<application', '<queries>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>\n    <application');
+}
 // Android 8 to 10 have no "All files access": the ordinary storage permission gives the same direct paths there.
 // requestLegacyExternalStorage keeps Android 10 from sandboxing the storage; Android 11+ ignores it.
 for (const perm of ['WRITE_EXTERNAL_STORAGE', 'READ_EXTERNAL_STORAGE']) {

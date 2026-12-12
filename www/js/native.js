@@ -325,6 +325,29 @@ export const Termux = {
   },
 };
 
+/** Read Aloud: Android TextToSpeech (offline voices only). The engine itself lives in tts.js. */
+export const Speech = {
+  get available() { return !!(plugin || (typeof window !== 'undefined' && window.__k1Tts)); },
+  async voices() {
+    if (typeof window !== 'undefined' && window.__k1Tts) return window.__k1Tts.voices();
+    if (!plugin) return { available: false, voices: [] };
+    const r = await plugin.ttsVoices();
+    return { available: !!(r && r.available), engine: (r && r.engine) || '', voices: (r && r.voices) || [] };
+  },
+  async speak(text, opts = {}) {
+    if (typeof window !== 'undefined' && window.__k1Tts) return window.__k1Tts.speak(text, opts);
+    if (!plugin) throw new Error('Read Aloud works only in the Android app.');
+    const r = await plugin.ttsSpeak({ text: String(text), voiceId: opts.voiceId || '', rate: Number(opts.rate) || 1, lang: opts.lang || '' });
+    if (r && r.error) throw new Error(r.error);
+    return r;
+  },
+  async stop() {
+    if (typeof window !== 'undefined' && window.__k1Tts) return window.__k1Tts.stop();
+    if (plugin) { try { await plugin.ttsStop(); } catch (e) { /* nothing playing */ } }
+  },
+  async openSettings() { if (plugin) { try { await plugin.ttsSettings(); } catch (e) { /* older build */ } } },
+};
+
 /** Clipboard and Clock app (alarms and timers). On Android these go through the native plugin; in a browser they fall back where possible. */
 export const Device = {
   async clipRead() {

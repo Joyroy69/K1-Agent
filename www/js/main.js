@@ -1,7 +1,7 @@
 // K1 (Android) - UI layer. All data stays on this phone.
 import { $, $$, esc, uid, fmtBytes, fmtTok, ago, dayKey, dayKeyAgo, copyText } from './util.js';
 import { db, kvGet, kvSet } from './db.js';
-import { secure, fs, App, Termux, AllFiles, Work, Launch, setBars, isNative } from './native.js';
+import { secure, fs, App, Termux, AllFiles, Work, Launch, setBars, isNative, Speech } from './native.js';
 import * as D from './diag.js';
 import { highlight, langOf } from './highlight.js';
 import { diffHtml } from './diffview.js';
@@ -9,7 +9,9 @@ import { BINARY_EXT, isGitInternal } from './tools.js';
 import { PRESETS, QUICK_FILL, listModels, popularModels, likelySeesImages } from './providers.js';
 import { getTermuxPath, setTermuxPath, hasCustomTermuxPath, runTermux, isRiskyCommand } from './termux.js';
 import * as CI from './ci.js';
-import { renderMarkdown } from './md.js';
+import { renderMarkdown, tableData, tableMarkdown, tableCsv } from './md.js';
+import { reader, speechParts, tableSentences } from './tts.js';
+import { reasoningFor, choiceLabel } from './capabilities.js';
 import * as A from './agent.js';
 import * as G from './git.js';
 import { isSecretPath, isEnvLike, maskEnv, protectionOn, scrub, redactPatterns } from './secrets.js';
@@ -27,6 +29,7 @@ const S = {
   settings: null, providers: [], models: [], folders: [], chats: [],
   chat: null, folder: null, think: 'off', running: false, abort: null, runChat: null,
   approvals: new Map(), approvalTm: new Map(), els: new Map(), attach: [], sheetStack: [], queue: [],
+  msgCache: new Map(), liveGen: new Set(), autoRead: new Set(), ttsMsg: null, ttsVoices: null,
 };
 const ICON = (n) => '<svg class="ic"><use href="#i-' + n + '"/></svg>';
 /** The folder the file tools work on right now: the project, or this chat's Scratch desk. */
@@ -230,6 +233,7 @@ async function offerAllFiles() {
 }
 async function enter() {
   $('#setup').classList.add('hidden');
+  applyTts();
   fillModels();
   await loadChats();
   const last = await kvLast();
@@ -456,6 +460,7 @@ function openRowMenu(btn, id, pt) {
   };
 }
 async function newChat(folder) {
+  reader.stop();
   await flushDraft(); $('#input').value = ''; autoGrow();
   S.chat = { id: uid(), title: '', model: currentModelId(), think: S.settings.defaultThink || 'off', auto: !!S.settings.autoDefault && !(folder && folder.remote), folderId: folder ? folder.id : null, updated: Date.now() };
   S.folder = folder || null; S.think = S.chat.think; S.chat.fresh = true;
@@ -479,6 +484,7 @@ async function handleLaunch(l) {
 }
 window.__k1Launch = handleLaunch;
 async function openChat(id) {
+  reader.stop();
   if (!(S.chat && S.chat.id === id)) { await flushDraft(); $('#input').value = ''; autoGrow(); }
   const live = S.running && S.runChat && S.runChat.id === id; // the task of this chat is still running: use its live chat object
   const c = live ? S.runChat : await db.get('chats', id); if (!c) return newChat();
@@ -489,6 +495,7 @@ async function openChat(id) {
   if (!live) await A.repairHistory(id);
   const msgs = (await db.byIndex('messages', 'chatId', id)).sort((a, b) => a.id - b.id);
   const box = $('#messages'); box.innerHTML = '';
+  followBottom = true; lastScrollTop = 0;
   if (!msgs.length) renderEmpty();
   msgs.forEach((m) => renderMsg(m));
   trimCont(); scrollEnd(true); closeDrawer(); drawChatList(); setRunning(S.running); updateApproveBar(); drawRing();
@@ -547,36 +554,149 @@ async function updateChangesChip() {
 }
 
 // ------------------------------------------------------------ message rendering
+function nearBottom() {
+  const m = $('#messages');
+  return m.scrollHeight - m.scrollTop - m.clientHeight < 140;
+}
+function showJump() { const j = $('#jumpBtn'); if (j) j.classList.remove('hidden'); }
+function hideJump() { const j = $('#jumpBtn'); if (j) j.classList.add('hidden'); }
+// Following the stream is a decision the reader makes by scrolling: at the bottom we follow,
+// a deliberate move up stops it until they come back or press Jump to latest.
+let followBottom = true;
+let lastScrollTop = 0;
 function scrollEnd(force) {
   const m = $('#messages');
-  if (force || m.scrollHeight - m.scrollTop - m.clientHeight < 140) m.scrollTop = m.scrollHeight;
+  if (force || followBottom || nearBottom()) { m.scrollTop = m.scrollHeight; lastScrollTop = m.scrollTop; hideJump(); }
+  else showJump();
 }
-function thinkLabelOf(m, live) {
-  if (live && !m.text) return 'Thinking...';
-  return m.thinkMs ? 'Thought for ' + Math.max(1, Math.round(m.thinkMs / 1000)) + 's' : 'Thought';
+const thinkSeconds = (ms) => {
+  const s = Number(ms || 0) / 1000;
+  return (s < 10 ? s.toFixed(1) : String(Math.round(s))) + ' s';
+};
+/** The compact row: "Thought for 2.4 s" only when the provider gave us real timing. */
+function thinkLabelOf(m, live, sv) {
+  const showMs = !sv || sv.thinkDuration !== false;
+  if (live && !m.text) return 'Thinking\u2026';
+  // Under 100 ms the timing is noise, not evidence: show the plain row instead of "0.0 s".
+  if (showMs && m.thinkMs >= 100) return 'Thought for ' + thinkSeconds(m.thinkMs);
+  return live ? 'Thinking\u2026' : 'Thought';
 }
+/** Reasoning card. Visibility, auto-collapse and timing are Settings > Chat > Thinking. */
+function thinkHtml(m, live, el, sv) {
+  const vis = (sv && sv.thinkVisible) || 'auto';
+  if (vis === 'hidden') return '';
+  if (!m.thought) {
+    // No provider-visible summary: a plain row, never an empty expand button.
+    if (!live && m.thinkMs >= 100 && sv && sv.thinkDuration !== false) return '<div class="thinkrow">' + ICON('bulb') + '<span class="lbl">' + thinkLabelOf(m, false, sv) + '</span></div>';
+    return '';
+  }
+  let open;
+  if (live) {
+    if (vis === 'always') open = false;
+    else if (vis === 'expanded') open = true;
+    else open = sv && sv.thinkAutoCollapse === false ? true : !m.text;
+    if (el.dataset.userOpen === '1') open = true;
+    if (el.dataset.userClosed === '1') open = false;
+  } else open = el.dataset.userOpen === '1' || (vis === 'expanded' && el.dataset.userClosed !== '1');
+  const text = live ? pacedThought(m, sv) : m.thought;
+  return '<details class="think' + (live ? ' live' : '') + '" data-tk="' + m.id + '"' + (open ? ' open' : '') + '><summary>' + ICON('bulb') +
+    '<span class="lbl">' + thinkLabelOf(m, live, sv) + '</span>' + ICON('chev') + '</summary><div class="tb">' + esc(text) + '</div></details>';
+}
+function actsHtml(m, sv) {
+  const busy = reader.speaking(m.id);
+  let h = '<div class="acts">';
+  h += '<button class="icon-btn" data-act="copy" aria-label="Copy answer">' + ICON('copy') + '</button>';
+  h += '<button class="icon-btn" data-act="regen" aria-label="Regenerate answer">' + ICON('refresh') + '</button>';
+  if (sv && sv.ttsOn && m.text && m.status !== 'error') {
+    if (busy && reader.state === 'playing') h += '<button class="icon-btn tts-on" data-act="tts-pause" aria-label="Pause reading">' + ICON('pause') + '</button>';
+    else if (busy) h += '<button class="icon-btn tts-on" data-act="tts-resume" aria-label="Resume reading">' + ICON('play') + '</button>';
+    else h += '<button class="icon-btn" data-act="tts-play" aria-label="Read this answer aloud">' + ICON('speaker') + '</button>';
+    if (busy) h += '<button class="icon-btn tts-on" data-act="tts-stop" aria-label="Stop reading">' + ICON('stop') + '</button>';
+  }
+  h += '<button class="icon-btn" data-act="more" aria-label="More actions for this answer" aria-haspopup="menu">' + ICON('more') + '</button>';
+  return h + '</div>';
+}
+
+// Visual pacing: the network is never slowed down; the screen reveals received text at a
+// readable rate, with a bounded backlog and a "Show full response" escape hatch.
+const PACE = { instant: 0, smooth: 0.3, readable: 0.12 };
+const paceState = new Map();
+const pacePending = new Map();
+let paceTimer = null;
+function paceOf(m) {
+  let p = paceState.get(m.id);
+  if (!p) { p = { shown: 0, tShown: 0 }; paceState.set(m.id, p); }
+  return p;
+}
+function pacedText(m) {
+  const mode = (S.settings && S.settings.streamMode) || 'smooth';
+  if (mode === 'instant' || m._showAll || m.status !== 'streaming') return m.text || '';
+  const p = paceOf(m);
+  const len = (m.text || '').length;
+  if (p.shown > len) p.shown = len;
+  return (m.text || '').slice(0, p.shown);
+}
+function pacedThought(m, sv) {
+  const speed = (sv && sv.thinkSpeed) || 'smooth';
+  if (speed === 'instant' || m.status !== 'streaming') return m.thought || '';
+  return (m.thought || '').slice(0, paceOf(m).tShown);
+}
+function scheduleRender(m) {
+  pacePending.set(m.id, m);
+  if (!paceTimer) paceTimer = setTimeout(paceTick, 70);
+}
+function paceTick() {
+  paceTimer = null;
+  const items = [...pacePending.values()];
+  pacePending.clear();
+  const mode = (S.settings && S.settings.streamMode) || 'smooth';
+  const tSpeed = (S.settings && S.settings.thinkSpeed) || 'smooth';
+  for (const m of items) {
+    if (m.status !== 'streaming' || mode === 'instant' || m._showAll) { renderMsg(m); continue; }
+    const p = paceOf(m);
+    const text = m.text || '';
+    const backlog = text.length - p.shown;
+    if (backlog > 0) {
+      p.shown = Math.min(text.length, p.shown + Math.max(6, Math.ceil(backlog * PACE[mode])));
+      if (text.length - p.shown > 700) p.shown = text.length - 700; // never hold back a huge tail
+    }
+    const thought = m.thought || '';
+    if (tSpeed === 'instant') p.tShown = thought.length;
+    else if (p.tShown < thought.length) p.tShown = Math.min(thought.length, p.tShown + Math.max(8, Math.ceil((thought.length - p.tShown) * (tSpeed === 'readable' ? 0.15 : 0.4))));
+    renderMsg(m);
+    if (p.shown < text.length || p.tShown < thought.length) pacePending.set(m.id, m);
+  }
+  if (pacePending.size && !paceTimer) paceTimer = setTimeout(paceTick, 70);
+}
+
 function renderMsg(m) {
   const box = $('#messages');
   const empty = $('.empty', box); if (empty) empty.remove();
   let el = S.els.get(m.id);
   if (!el) { el = document.createElement('div'); el.dataset.id = m.id; S.els.set(m.id, el); box.appendChild(el); }
+  S.msgCache.set(m.id, m);
+  if (S.msgCache.size > 400) S.msgCache.delete(S.msgCache.keys().next().value);
+  if (m.status !== 'streaming') { paceState.delete(m.id); pacePending.delete(m.id); }
   el.style.display = m.auto || (m.role === 'assistant' && m.empty && !m.text && !m.thought) ? 'none' : '';
+  const anchor = nearBottom() ? null : box.scrollTop;
   if (m.role === 'user') {
     el.className = 'msg user';
     el.innerHTML = (m.images && m.images.length ? '<div class="thumbs">' + m.images.map((i) => '<img alt="" src="data:' + i.mime + ';base64,' + i.data + '">').join('') + '</div>' : m.imagesRemoved ? '<div class="gone">' + m.imagesRemoved + ' picture' + (m.imagesRemoved > 1 ? 's' : '') + ' removed</div>' : '') +
-      (m.fileData && m.fileData.length ? '<div class="ufiles">' + m.fileData.map((f, i) => '<button type="button" class="ufile" data-ufile="' + m.id + ':' + i + '" aria-label="Save ' + esc(f.name) + '">' + ICON('file') + '<span class="nm">' + esc(f.name) + '</span><span class="sz">' + esc(fmtBytes(f.size)) + '</span></button>').join('') + '</div>' : (m.files && m.files.length ? '<div class="fnames">' + m.files.map(esc).join(', ') + '</div>' : '')) + (m.text ? '<div class="bubble">' + esc(m.text) + '</div>' : '') + (m.steered ? '<div class="steer">Sent while working</div>' : '');
+      (m.fileData && m.fileData.length ? '<div class="ufiles">' + m.fileData.map((f, i) => '<button type="button" class="ufile" data-ufile="' + m.id + ':' + i + '" aria-label="Save ' + esc(f.name) + '">' + ICON('file') + '<span class="nm">' + esc(f.name) + '</span><span class="sz">' + esc(fmtBytes(f.size)) + '</span></button>').join('') + '</div>' : (m.files && m.files.length ? '<div class="fnames">' + m.files.map(esc).join(', ') + '</div>' : '')) +
+      (m.text ? '<div class="bubble">' + esc(m.text) + '</div>' : '') + (m.steered ? '<div class="steer">Sent while working</div>' : '');
   } else if (m.role === 'assistant') {
     el.className = 'msg assistant';
     const live = m.status === 'streaming';
+    const sv = S.settings || {};
+    const txt = pacedText(m);
     let h = '';
-    // Reasoning streams open so it can be followed, then folds away once the answer is finished.
-    const thinkOpen = live ? el.dataset.userClosed !== '1' : el.dataset.userOpen === '1';
-    if (m.thought) h += '<details class="think' + (live ? ' live' : '') + '" data-tk="' + m.id + '"' + (thinkOpen ? ' open' : '') + '><summary>' + ICON('bulb') + '<span class="lbl">' + thinkLabelOf(m, live) + '</span>' + ICON('chev') + '</summary><div class="tb">' + esc(m.thought) + '</div></details>';
-    if (m.text) h += '<div class="body">' + renderMarkdown(m.text) + '</div>';
+    h += thinkHtml(m, live, el, sv);
+    if (txt) h += '<div class="body">' + renderMarkdown(txt) + '</div>';
     else if (live && !m.calls.length && !m.thought) h += '<div class="body"><span class="dots"></span></div>';
+    if (live && m.text && txt.length < m.text.length) h += '<button type="button" class="showall" data-act="showall">Show full response</button>';
     if (!live && (m.text || m.status === 'error')) {
-      h += '<div class="acts"><button class="icon-btn" data-act="copy" aria-label="Copy">' + ICON('copy') + '</button><button class="icon-btn" data-act="regen" aria-label="Regenerate">' + ICON('refresh') + '</button><button class="icon-btn" data-act="report" aria-label="Report this reply">' + ICON('flag') + '</button></div>';
-      if (m.tin || m.tout) h += '<div class="meta">' + fmtTok(m.tin) + ' in · ' + fmtTok(m.tout) + ' out</div>';
+      h += actsHtml(m, sv);
+      if (m.tin || m.tout) h += '<div class="meta">' + fmtTok(m.tin) + ' in \u00b7 ' + fmtTok(m.tout) + ' out</div>';
     }
     if (!live && m.cont) h += '<div class="controw"><button class="btn primary sm" type="button" data-act="cont"><span class="lbl">Continue</span></button></div>';
     el.innerHTML = h;
@@ -598,6 +718,7 @@ function renderMsg(m) {
       if (prev && prev !== el) { prev.innerHTML = el.innerHTML; S.els.set(m.id, prev); el.remove(); } else el.dataset.plan = '1';
     }
   }
+  if (anchor !== null) box.scrollTop = anchor; // keep the reading position when a card above changes height
   scrollEnd();
 }
 const TOOL_ICON = { git_status: 'branch', git_diff: 'branch', git_log: 'branch', git_commit: 'branch', git_push: 'up', git_pull: 'down', unzip: 'file', zip: 'file', run_command: 'terminal', request_env_var: 'lock', start_job: 'terminal', check_job: 'terminal', stop_job: 'terminal', list_jobs: 'terminal', update_plan: 'list', save_notes: 'list', make_file: 'file', list_dir: 'folder', find_files: 'search', search: 'search', find_symbol: 'search', read_file: 'file', write_file: 'edit', edit_file: 'edit', delete_file: 'trash', web_fetch: 'search', view_image: 'file', project_map: 'folder', project_checks: 'list', check_tools: 'terminal', github_runs: 'branch', github_run_log: 'branch', github_issues: 'branch', calculate: 'list', convert_units: 'list', remember: 'file', clipboard_read: 'file', clipboard_write: 'file', set_alarm: 'list', set_timer: 'list', generate_image: 'file', pre_push_check: 'list', bump_version: 'edit', release: 'up', release_info: 'list', review_changes: 'search', report_findings: 'list' };
@@ -782,7 +903,9 @@ async function send(regenerate) {
   S.abort = new AbortController(); S.runChat = chat; setRunning(true);
   Work.start('Working on your request'); const t0 = Date.now();
   const ui = {
-    onUser: (m) => { if (here()) renderMsg(m); }, onAssistant: (m) => { if (here()) renderMsg(m); }, onDelta: (m) => { if (here()) { netLine(''); renderMsg(m); } },
+    onUser: (m) => { if (here()) renderMsg(m); },
+    onAssistant: (m) => { if (m.role === 'assistant' && m.status === 'streaming') { S.liveGen.add(m.id); if (S.liveGen.size > 200) S.liveGen.delete(S.liveGen.values().next().value); } if (here()) renderMsg(m); },
+    onDelta: (m) => { if (here()) { netLine(''); scheduleRender(m); } },
     onTool: (m) => { if (!here()) return; renderMsg(m); if (m.status === 'applied' || m.status === 'rejected') updateChangesChip(); else if (m.name === 'make_file' && m.status === 'done') drawScratch(); },
     takeQueued: async () => { const q = S.queue.splice(0); drawQueue(); return q; }, hasQueued: () => S.queue.length > 0,
     requestSecret: (info, signal) => askSecret(info, signal), askUser: (q, opts, signal) => { Work.needs('A question is waiting for you', chat.id); return askChoice(q, opts, signal); }, watchBuild: (folder, sha, label) => { CI.watchBuild(folder, sha, label); },
@@ -809,6 +932,7 @@ async function send(regenerate) {
     if (here()) { const inp = $('#input'); inp.value = left + (inp.value ? '\n' + inp.value : ''); autoGrow(); toast('Your message was not sent. It is back in the box.', { kind: 'warn' }); }
   }
   const wasAway = !here(); const stopped = !!(S.abort && S.abort.signal.aborted);
+  if (!wasAway && !stopped && runOk) autoReadLatest(chat);
   Work.stop(); setRunning(false); S.abort = null; updateApproveBar(); loadChats();
   if (wasAway) { if (!stopped) toast('Task finished in \u201c' + (chat.title || 'New chat') + '\u201d', { result: true, action: { label: 'View', fn: () => openChat(chat.id) } }); return; }
   updateChangesChip(); drawRing(); if (planOn && runOk && !stopped) showPlanCard(); showTurnUndo(t0);
@@ -936,11 +1060,138 @@ function showPlanCard() {
   $('[data-a=rev]', el).onclick = () => { const i = $('#input'); i.placeholder = 'What should change in the plan?'; i.focus(); };
   $('[data-a=go]', el).onclick = async () => { el.remove(); if (S.chat) { S.chat.plan = false; drawPlan(); persistChat(); } await quickSend('Build the plan above now. Make the changes.'); };
 }
-function drawThink() {
-  const tl = 'Thinking: ' + S.think[0].toUpperCase() + S.think.slice(1);
-  $('#thinkBtn').setAttribute('aria-label', tl); $('#thinkBtn').title = tl; $('#thinkBtn').classList.toggle('on', S.think !== 'off');
-  $$('#thinkMenu .it').forEach((b) => b.classList.toggle('on', b.dataset.think === S.think));
+/** The model behind the composer's bulb: provider endpoint + exact model decide the controls. */
+function currentModelInfo() {
+  const model = S.models.find((x) => x.id === currentModelId()) || S.models[0] || null;
+  const prov = model ? S.providers.find((p) => p.id === model.providerId) || null : null;
+  return { model, prov };
 }
+function currentReasoning() {
+  const { model, prov } = currentModelInfo();
+  if (!model || !prov) return { caps: reasoningFor(null, ''), id: 'auto', key: '' };
+  return A.reasoningChoice(S.chat || {}, prov, model.apiModel, S.settings);
+}
+const legacyThink = (id) => ({ auto: 'off', off: 'off', minimal: 'low', low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high', adaptive: 'medium' }[id] || 'off');
+/** V1 chats stored a bare think level; translate it the first time the chat is shown. */
+function migrateChatReasoning() {
+  if (!S.chat || S.chat.reasoning) return;
+  const { model, prov } = currentModelInfo();
+  if (!model || !prov) return;
+  A.migrateThink(S.chat, prov, model.apiModel);
+  persistChat();
+}
+
+function drawThink() {
+  migrateChatReasoning();
+  const r = currentReasoning();
+  const label = choiceLabel(r.caps, r.id);
+  const tl = 'Thinking: ' + label + (r.caps.mandatory ? ' (always on for this model)' : '');
+  $('#thinkBtn').setAttribute('aria-label', tl);
+  $('#thinkBtn').title = tl;
+  $('#thinkBtn').classList.toggle('on', !!r.caps.supported && r.id !== 'auto');
+}
+
+/** Screenshot 2 regression: a scrollable, accessible sheet instead of the old fixed popup. */
+function openThinkSheet() {
+  migrateChatReasoning();
+  const { model, prov } = currentModelInfo();
+  const body = sheet('Thinking');
+  if (!model || !prov) { body.innerHTML = '<div class="note">Pick a model first, then choose how hard it thinks.</div>'; return; }
+  const r = A.reasoningChoice(S.chat || {}, prov, model.apiModel, S.settings);
+  const caps = r.caps;
+  body.innerHTML =
+    '<div class="think-head"><div class="th-m">' + esc(model.apiModel) + '</div><div class="th-s">' + esc(prov.name) + ' \u00b7 ' + (caps.supported ? 'reasoning effort' : 'provider-managed') + '</div></div>' +
+    '<div class="note th-note">' + esc(caps.note) + '</div>' +
+    '<div class="optlist" role="radiogroup" aria-label="Reasoning effort">' +
+      caps.options.map((o) => '<button type="button" class="opt' + (o.id === r.id ? ' on' : '') + '" role="radio" aria-checked="' + (o.id === r.id ? 'true' : 'false') + '" data-think="' + o.id + '">' +
+        '<span class="o-l">' + esc(o.label) + '</span><span class="o-h">' + esc(o.hint || '') + '</span>' + (o.id === r.id ? ICON('check') : '') + '</button>').join('') +
+    '</div>' +
+    '<div class="note th-scope">Saved for this chat with ' + esc(model.apiModel) + '. Other chats and models keep their own choice. Changes apply to the next message, not one already streaming.</div>' +
+    (caps.docs ? '<a class="btn th-docs" href="' + esc(caps.docs) + '" target="_blank" rel="noopener"><span class="lbl">Provider documentation</span></a>' : '');
+  $$('[data-think]', body).forEach((b) => b.onclick = async () => {
+    const id = b.dataset.think;
+    if (!S.chat) return;
+    S.chat.reasoning = { key: r.key, id };
+    S.think = legacyThink(id);
+    S.chat.think = S.think;
+    const byModel = { ...(S.settings.reasoningByModel || {}) };
+    byModel[r.key] = id;
+    S.settings.reasoningByModel = byModel;
+    await persistChat();
+    await save({ reasoningByModel: byModel });
+    drawThink();
+    closeSheet();
+    toast('Thinking: ' + choiceLabel(caps, id));
+  });
+}
+
+/** Secondary answer actions live behind the overflow button. */
+function openMsgMenu(anchor, m) {
+  popMenu(anchor, [
+    { a: 'copy-md', icon: 'code', label: 'Copy as Markdown' },
+    { a: 'share', icon: 'upload', label: 'Share answer' },
+    { a: 'report', icon: 'flag', label: 'Report this reply' },
+  ], async (a) => {
+    if (a === 'copy-md') { toast(await copyText(m.text || '') ? 'Answer copied as Markdown' : 'Could not copy'); return; }
+    if (a === 'report') { reportReply(m.id); return; }
+    const file = new File([m.text || ''], 'k1-answer.md', { type: 'text/markdown' });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'K1 answer' }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    toast(await copyText(m.text || '') ? 'Answer copied; sharing is not available here' : 'Could not share');
+  });
+}
+
+// ------------------------------------------------------------ Read Aloud wiring
+function applyTts() {
+  const on = !!(S.settings && S.settings.ttsOn);
+  document.body.classList.toggle('tts-on', on);
+  if (!on) reader.stop();
+  else { reader.configure({ voiceId: S.settings.ttsVoice, rate: S.settings.ttsRate }); fillTtsVoices(); }
+  // The speaker buttons are part of the answer actions: refresh them either way.
+  S.msgCache.forEach((m) => { if (S.els.get(m.id)) renderMsg(m); });
+}
+async function fillTtsVoices() {
+  const sel = $('#setTtsVoice');
+  const hint = $('#ttsVoiceHint');
+  const r = await reader.voices();
+  S.ttsVoices = r;
+  const vs = (r && r.voices) || [];
+  if (sel) {
+    const saved = (S.settings && S.settings.ttsVoice) || '';
+    sel.innerHTML = '<option value="">Automatic (match the answer language)</option>' + vs.map((v) => '<option value="' + esc(v.id) + '"' + (v.id === saved ? ' selected' : '') + '>' + esc(v.name + ' (' + v.lang + ')') + '</option>').join('');
+  }
+  if (hint) {
+    const en = vs.filter((v) => /^en/i.test(v.lang)).length;
+    const bn = vs.filter((v) => /^bn/i.test(v.lang)).length;
+    hint.textContent = !r || !r.available
+      ? 'No offline voice is installed. Use "Android voice settings" to add one.'
+      : (!bn ? 'No Bengali voice is installed. Bengali answers need one: add it in Android voice settings.' : (!en ? 'No English voice is installed: add it in Android voice settings.' : ''));
+  }
+}
+function playMessage(m) {
+  const parts = speechParts(m.text || '');
+  reader.configure({ voiceId: S.settings.ttsVoice, rate: S.settings.ttsRate });
+  S.ttsMsg = m.id;
+  reader.play(m.id, parts).catch((e) => toast(String((e && e.message) || e), { kind: 'err' }));
+}
+/** Auto-read exactly one newly completed answer, once per generation id. */
+function autoReadLatest(chat) {
+  if (!S.settings || !S.settings.ttsOn || !S.settings.ttsAuto) return;
+  if (reader.busy) return; // never interrupt manual playback
+  if (!S.chat || S.chat.id !== chat.id) return;
+  const done = [...S.msgCache.values()].filter((m) => m.chatId === chat.id && m.role === 'assistant' && m.status === 'done' && m.text && !m.cont && !(m.calls && m.calls.length));
+  const last = done.sort((a, b) => a.id - b.id).pop();
+  if (!last || !S.liveGen.has(last.id) || S.autoRead.has(last.id)) return;
+  S.autoRead.add(last.id);
+  playMessage(last);
+}
+reader.onChange((r) => {
+  const ids = new Set([S.ttsMsg, r.messageId].filter(Boolean));
+  S.ttsMsg = r.messageId;
+  ids.forEach((id) => { const m = S.msgCache.get(id); if (m && S.els.get(id)) renderMsg(m); });
+  if (r.state === 'error' && r.error) { toast(r.error, { kind: 'err' }); r.state = 'idle'; }
+});
 
 // ------------------------------------------------------------ drawer
 function openDrawer() { $('#drawer').classList.add('open'); $('#scrim').classList.remove('hidden'); }
@@ -1069,7 +1320,9 @@ async function drawUpdate(body) {
   if (!known || Date.now() - last.at >= UPD_OPEN_MS) {
     const hold = known; if (known) st.textContent = 'Checking...';
     const x = await refreshUpdate(UPD_OPEN_MS, false);
-    if (body.isConnected) show(x.r && x.r.ok ? x.r : hold);
+    // A failed check is a real answer ("No connection", "GitHub answered 503") only when there is nothing
+    // better to show: with a saved result the download link stays, and the button offers "Try again".
+    if (body.isConnected) show(x.r && (x.r.ok || !hold) ? x.r : hold);
   }
 }
 /** Quietly, at most every 6 hours, on start and when the app comes back to the screen. Tells the user once per new version. */
@@ -1922,6 +2175,22 @@ function openSettings() {
     '<div class="field"><span>Default thinking</span>' + seg('setThink', [['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], st.defaultThink) + '</div>' +
     '<label class="field"><span>Max steps per message</span><input id="setSteps" type="number" min="1" max="150" value="' + st.maxSteps + '"><small>Stops runaway tool loops. Raise it for big reviews or builds (try 60 or more); tap Continue if it still stops.</small></label>' +
     '<label class="field"><span>Max reply length</span><input id="setOut" type="number" min="1000" max="64000" step="1000" value="' + (st.maxOut || 32000) + '"><small>Longest single reply, in tokens. You only pay for what the model actually writes. If a model allows less, the app lowers it by itself.</small></label>' +
+    '<div class="h3">Thinking</div>' +
+    '<div class="field"><span>Show reasoning</span>' + seg('setThinkVis', [['auto', 'Auto'], ['expanded', 'Expanded'], ['always', 'Collapsed'], ['hidden', 'Hidden']], st.thinkVisible || 'auto') + '<small><b>Auto</b> shows thinking while it happens and folds it when the answer starts. <b>Hidden</b> removes the reasoning card only; the model still thinks when the effort setting allows it.</small></div>' +
+    '<div class="field"><span>Collapse when the answer starts</span>' + seg('setThinkAC', [['1', 'On'], ['0', 'Off']], st.thinkAutoCollapse !== false ? '1' : '0') + '</div>' +
+    '<div class="field"><span>Show thinking time</span>' + seg('setThinkDur', [['1', 'On'], ['0', 'Off']], st.thinkDuration !== false ? '1' : '0') + '<small>Only shown when the provider really reported the time.</small></div>' +
+    '<div class="field"><span>Summary speed</span>' + seg('setThinkSpd', [['instant', 'Instant'], ['smooth', 'Smooth'], ['readable', 'Readable']], st.thinkSpeed || 'smooth') + '</div>' +
+    '<div class="h3">Read Aloud</div>' +
+    '<div class="field"><span>Read Aloud</span>' + seg('setTts', [['0', 'Off'], ['1', 'On']], st.ttsOn ? '1' : '0') + '<small>Speaks answers with the offline voices installed on this phone. No cloud speech service, no microphone, no account.</small></div>' +
+    '<div id="ttsBox" class="' + (st.ttsOn ? '' : 'hidden') + '">' +
+    '<div class="field"><span>Automatically read new replies</span>' + seg('setTtsAuto', [['0', 'Off'], ['1', 'On']], st.ttsAuto ? '1' : '0') + '<small>Reads a finished answer once, only in the chat you are looking at. Never replays on rotation or when you come back.</small></div>' +
+    '<label class="field"><span>Voice</span><select id="setTtsVoice"></select><small id="ttsVoiceHint"></small></label>' +
+    '<div class="field"><span>Speed <b id="ttsRateVal">' + (Number(st.ttsRate) || 1).toFixed(1) + '\u00d7</b></span><input id="setTtsRate" type="range" min="0.5" max="2" step="0.1" value="' + (Number(st.ttsRate) || 1) + '"><button id="ttsRateReset" class="btn sm" type="button"><span class="lbl">Reset to 1\u00d7</span></button></div>' +
+    '<div class="row2"><button id="ttsPreview" class="btn" type="button"><span class="lbl">Preview voice</span></button><button id="ttsSys" class="btn" type="button"><span class="lbl">Android voice settings</span></button></div>' +
+    '<div id="ttsMsg" class="note"></div>' +
+    '</div>' +
+    '<div class="h3">Response streaming</div>' +
+    '<div class="field"><span>Show text as it arrives</span>' + seg('setStream', [['instant', 'Instant'], ['smooth', 'Smooth'], ['readable', 'Readable']], st.streamMode || 'smooth') + '<small>Only the screen is paced; the connection is never slowed. <b>Show full response</b> reveals everything received so far.</small></div>' +
     '<div class="h3">System prompt</div>' +
     '<label class="field"><span>Custom system prompt</span><textarea id="setSysPrompt" placeholder="Persona, extra rules or knowledge for every reply...">' + esc(st.customSystemPrompt) + '</textarea><small>Your own text for the model\'s system prompt. Leave it empty to use the built-in one unchanged.</small></label>' +
     '<div class="field"><span>When text is entered</span>' + seg('setSysMode', [['append', 'Append'], ['override', 'Override']], st.customSystemPromptMode || 'append') + '<small><b>Append</b> keeps K1\'s file-editing, diff and tool instructions and adds your text after them. <b>Override</b> replaces the whole built-in prompt, so project file-editing and diff tools may stop working.</small></div>' +
@@ -1956,6 +2225,21 @@ function openSettings() {
   drawUpdate(body); $('#licBtn', body).onclick = openLicenses;
   const bindSeg = (id, fn) => $$('#' + id + ' .btn', body).forEach((b) => b.onclick = () => { $$('#' + id + ' .btn', body).forEach((x) => x.classList.toggle('on', x === b)); fn(b.dataset.v); });
   bindSeg('setMode', (v) => { save({ mode: v }).then(() => drawRing()); }); bindSeg('setThink', (v) => save({ defaultThink: v }));
+  const redrawMessages = () => S.msgCache.forEach((m) => { if (S.els.get(m.id)) renderMsg(m); });
+  bindSeg('setThinkVis', (v) => { save({ thinkVisible: v }).then(redrawMessages); });
+  bindSeg('setThinkAC', (v) => { save({ thinkAutoCollapse: v === '1' }).then(redrawMessages); });
+  bindSeg('setThinkDur', (v) => { save({ thinkDuration: v === '1' }).then(redrawMessages); });
+  bindSeg('setThinkSpd', (v) => { save({ thinkSpeed: v }).then(redrawMessages); });
+  bindSeg('setStream', (v) => { save({ streamMode: v }).then(redrawMessages); });
+  bindSeg('setTts', async (v) => { await save({ ttsOn: v === '1' }); $('#ttsBox').classList.toggle('hidden', v !== '1'); applyTts(); });
+  bindSeg('setTtsAuto', (v) => save({ ttsAuto: v === '1' }));
+  $('#setTtsVoice').onchange = (e) => { save({ ttsVoice: e.target.value }); reader.configure({ voiceId: e.target.value }); };
+  $('#setTtsRate').oninput = (e) => { $('#ttsRateVal').textContent = Number(e.target.value).toFixed(1) + '\u00d7'; };
+  $('#setTtsRate').onchange = (e) => { const r = Number(e.target.value) || 1; save({ ttsRate: r }); reader.configure({ rate: r }); };
+  $('#ttsRateReset').onclick = () => { const el = $('#setTtsRate'); if (el) el.value = '1'; $('#ttsRateVal').textContent = '1.0\u00d7'; save({ ttsRate: 1 }); reader.configure({ rate: 1 }); };
+  $('#ttsPreview').onclick = () => reader.play('preview', [{ text: 'This is K1 reading a short sample.' }]);
+  $('#ttsSys').onclick = () => Speech.openSettings();
+  if (st.ttsOn) fillTtsVoices();
   bindSeg('setProt', (v) => save({ protectSecrets: v === '1' })); bindSeg('setOut', (v) => save({ outsideAsk: v })); bindSeg('setAutoDef', (v) => save({ autoDefault: v === '1' })); bindSeg('setLearn', (v) => save({ autoLearn: v === '1' }));
   const drawAF = async () => {
     const box = $('#afBox'); if (!box) return;
@@ -2812,14 +3096,32 @@ function wire() {
   $('#ctxBtn').onclick = showRing;
   $('#planBtn').onclick = () => { if (!S.chat) return; S.chat.plan = !S.chat.plan; drawPlan(); persistChat(); toast(S.chat.plan ? 'Plan mode on: I only read and plan' : 'Plan mode off'); };
   $('#stopBtn').onclick = () => { if (S.running && runHere()) stopRun(); };
-  $('#thinkBtn').onclick = (e) => { e.stopPropagation(); $('#thinkMenu').classList.toggle('hidden'); };
-  $('#thinkMenu').onclick = (e) => { const b = e.target.closest('[data-think]'); if (!b) return; S.think = b.dataset.think; drawThink(); $('#thinkMenu').classList.add('hidden'); persistChat(); };
-  document.addEventListener('click', (e) => { if (!e.target.closest('#thinkMenu')) $('#thinkMenu').classList.add('hidden'); });
+  $('#thinkBtn').onclick = (e) => { e.stopPropagation(); openThinkSheet(); };
+  const jb = $('#jumpBtn'); if (jb) jb.onclick = () => scrollEnd(true);
+  $('#messages').addEventListener('scroll', () => {
+  const m = $('#messages');
+  if (nearBottom()) { followBottom = true; hideJump(); }
+  else if (m.scrollTop < lastScrollTop - 4) { followBottom = false; showJump(); } // the reader scrolled up: stay put
+  lastScrollTop = m.scrollTop;
+}, { passive: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) reader.stop(); });
   $('#modelSelect').onchange = persistChat;
   $('#modelSelect').addEventListener('pointerdown', (e) => { e.preventDefault(); });
   $('#modelSelect').addEventListener('click', (e) => { e.preventDefault(); if (document.querySelector('.mpk-back')) return; if (!S.models.length) showSetup(false, 'Connect a model'); else openModelPicker(); });
   $('#approveAll').onclick = () => [...S.approvals.keys()].forEach((id) => { const tm = S.approvalTm.get(id); if (tm && tm.plan && tm.plan.warn) return; decide(id, 'apply'); }); // a push held back by the pre-push check is never approved in bulk
   $('#messages').addEventListener('click', async (e) => {
+    const tc = e.target.closest('[data-tcopy]');
+    if (tc) {
+      const wrap = tc.closest('.table-wrap'); const t = wrap && tableData(wrap.dataset.tid);
+      if (t) flashCopied(tc, await copyText(tc.dataset.tcopy === 'csv' ? tableCsv(t) : tableMarkdown(t)));
+      return;
+    }
+    const tr = e.target.closest('[data-tspeak]');
+    if (tr) {
+      const t = tableData(tr.dataset.tspeak);
+      if (t) reader.play('table', [{ table: t }], { chunks: tableSentences(t).map((x) => ({ text: x })) });
+      return;
+    }
     const c = e.target.closest('[data-copy]');
     if (c) {
       const box = c.closest('.code'); const code = box && box.querySelector('code');
@@ -2852,6 +3154,12 @@ function wire() {
     if (a) {
       if (a.dataset.act === 'regen') regenerate();
       else if (a.dataset.act === 'cont') { $$('.controw').forEach((x) => x.remove()); if (!S.running) quickSend('continue'); }
+      else if (a.dataset.act === 'showall') { const mm = S.msgCache.get(Number(a.closest('.msg').dataset.id)); if (mm) { mm._showAll = true; renderMsg(mm); } }
+      else if (a.dataset.act === 'tts-play') { const mm = S.msgCache.get(Number(a.closest('.msg').dataset.id)); if (mm) playMessage(mm); }
+      else if (a.dataset.act === 'tts-pause') reader.pause();
+      else if (a.dataset.act === 'tts-resume') reader.resume();
+      else if (a.dataset.act === 'tts-stop') reader.stop();
+      else if (a.dataset.act === 'more') { const mm = S.msgCache.get(Number(a.closest('.msg').dataset.id)); if (mm) openMsgMenu(a, mm); }
       else if (a.dataset.act === 'report') reportReply(Number(a.closest('.msg').dataset.id));
       else { const el = a.closest('.msg'); const m = await db.get('messages', Number(el.dataset.id)); flashCopied(a, await copyText(m.text || '')); }
     }

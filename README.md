@@ -8,7 +8,7 @@
 
 Open a folder, describe what you want, review every change as a diff, then commit and push with the built-in Git.
 
-![Version](https://img.shields.io/badge/version-1.55.0-CC1122)
+![Version](https://img.shields.io/badge/version-2.0.0-CC1122)
 ![Platform](https://img.shields.io/badge/platform-Android%208%2B-3ddc84)
 ![License](https://img.shields.io/badge/license-source--available-CC1122)
 ![Built with](https://img.shields.io/badge/built%20with-Capacitor%208-2f6fed)
