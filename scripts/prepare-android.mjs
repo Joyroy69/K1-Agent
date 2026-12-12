@@ -9,21 +9,28 @@ if (!fs.existsSync(android)) { console.error('android/ not found. Run "npx cap a
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const versionName = process.env.APP_VERSION || pkg.version || '1.0.0';
-// The application id comes from capacitor.config.json, so a branch that carries a beta config builds
-// a beta app. A beta keeps the Java namespace but installs under its own id, so it can sit next to
-// the real app with its own storage, provider authority and receiver permission.
+// `k1-beta.json` marks a test build. It only ever changes the *application id* and the label; the
+// Java package below always stays the one `npx cap add android` generated, because the manifest
+// resolves `.MainActivity` and `.K1WorkService` against the Gradle namespace. Changing the package
+// would leave the launcher activity (and the service) pointing at classes that do not exist.
+const betaFile = path.join(root, 'k1-beta.json');
+const beta = fs.existsSync(betaFile) ? JSON.parse(fs.readFileSync(betaFile, 'utf8')) : null;
 const cap = JSON.parse(fs.readFileSync(path.join(root, 'capacitor.config.json'), 'utf8'));
-const appId = process.env.K1_APP_ID || cap.appId || 'com.joyanto.k1agent';
-const appName = process.env.K1_APP_NAME || '';
+const javaPackage = cap.appId || 'com.joyanto.k1agent';
+const appId = process.env.K1_APP_ID || (beta && beta.appId) || javaPackage;
+const appName = process.env.K1_APP_NAME || (beta && beta.appName) || '';
 // versionCode comes from the version number (1.42.0 -> 1042000), so it always rises with the version
-// and never depends on how many times the workflow ran.
-const vm = /^(\d+)\.(\d+)\.(\d+)/.exec(versionName);
-const fromVersion = vm ? Number(vm[1]) * 1000000 + Number(vm[2]) * 1000 + Number(vm[3]) : 1;
-const versionCode = Number(process.env.APP_VERSION_CODE || fromVersion);
+// and never depends on how many times the workflow ran. A beta counter rides in the low digits
+// (2.0.0-beta.2 -> 2000002) and stays below the next patch release (2.0.1 -> 2001000).
+const vm = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?/.exec(versionName);
+const versionCode = Number(process.env.APP_VERSION_CODE ||
+  (vm ? Number(vm[1]) * 1000000 + Number(vm[2]) * 1000 + Number(vm[3]) + Math.min(Number(vm[4] || 0), 999) : 1));
 const res = path.join(android, 'app/src/main/res');
-const javaDir = path.join(android, 'app/src/main/java/com/joyanto/k1agent');
+const javaRoot = path.join(android, 'app/src/main/java');
+const javaDir = path.join(javaRoot, ...javaPackage.split('.'));
 const read = (p) => fs.readFileSync(p, 'utf8');
 const write = (p, t) => fs.writeFileSync(p, t);
+const fail = (msg) => { console.error('prepare-android: ' + msg); process.exit(1); };
 
 // 1. native plugin + MainActivity
 fs.mkdirSync(javaDir, { recursive: true });
@@ -35,8 +42,18 @@ if (useJgit) fs.copyFileSync(path.join(root, 'native/K1Git.java'), path.join(jav
 // Servers over SSH (files and commands), built on JSch. Set K1_REMOTE=0 to build without it.
 const useRemote = process.env.K1_REMOTE !== '0';
 if (useRemote) fs.copyFileSync(path.join(root, 'native/K1Remote.java'), path.join(javaDir, 'K1Remote.java'));
+// Exactly one MainActivity may exist: the launcher activity is `<namespace>.MainActivity`, so a second
+// copy in another package is dead code that Android never runs. (A test build generated with its own
+// appId used to leave one there, and the app then ran without any plugin registered.)
+for (const dir of fs.readdirSync(javaRoot, { recursive: true })) {
+  const f = path.join(javaRoot, dir.toString());
+  if (path.basename(f) === 'MainActivity.java' && path.resolve(f) !== path.resolve(path.join(javaDir, 'MainActivity.java'))) {
+    fs.rmSync(f);
+    console.log('Removed stale MainActivity: ' + path.relative(android, f));
+  }
+}
 write(path.join(javaDir, 'MainActivity.java'),
-`package com.joyanto.k1agent;
+`package ${javaPackage};
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
@@ -49,6 +66,18 @@ public class MainActivity extends BridgeActivity {
     }
 }
 `);
+
+// Nothing above is trusted to have worked: the plugin only exists at runtime if the launcher activity
+// is this class, in this package. Fail the build here instead of shipping an app whose bridge is empty.
+const gradleEarly = read(path.join(android, 'app/build.gradle'));
+const ns = (/namespace\s*=?\s*"([^"]+)"/.exec(gradleEarly) || [])[1];
+if (ns !== javaPackage) {
+  fail(`android/ was generated with namespace "${ns}" but capacitor.config.json says "${javaPackage}". ` +
+    'Delete android/ and run `npx cap add android` again.');
+}
+const activity = read(path.join(javaDir, 'MainActivity.java'));
+if (!activity.includes('registerPlugin(K1NativePlugin.class)')) fail('MainActivity does not register K1NativePlugin');
+if (!fs.existsSync(path.join(javaDir, 'K1WorkService.java'))) fail('K1WorkService.java is missing from ' + javaPackage);
 
 // 2. icons (plain PNG launcher icons; drop the adaptive-icon XML so the PNGs are used everywhere)
 const icons = path.join(root, 'assets/icons');
@@ -107,6 +136,9 @@ for (const perm of ['WRITE_EXTERNAL_STORAGE', 'READ_EXTERNAL_STORAGE']) {
   if (!m.includes('android.permission.' + perm + '"')) m = m.replace('<application', '<uses-permission android:name="android.permission.' + perm + '" android:maxSdkVersion="29" />\n    <application');
 }
 if (!m.includes('requestLegacyExternalStorage')) m = m.replace('<application', '<application android:requestLegacyExternalStorage="true"');
+// Model servers, LM Studio and git remotes on the LAN or a tailnet speak plain http; Android 9+ blocks
+// that by default and the app loads no remote web content, so cleartext only ever reaches the user's own hosts.
+if (!m.includes('usesCleartextTraffic')) m = m.replace('<application', '<application android:usesCleartextTraffic="true"');
 // Keep working with the screen off: foreground service (notification) + wake lock
 // Alarms and timers in the phone's Clock app (reminders)
 if (!m.includes('com.android.alarm.permission.SET_ALARM')) {
@@ -121,7 +153,7 @@ if (!m.includes('android.intent.action.SEND"')) {
     '            <intent-filter>\n                <action android:name="' + a + '" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <data android:mimeType="text/*" />\n                <data android:mimeType="application/*" />\n            </intent-filter>\n').join('');
   m = m.replace('</activity>', filters + '        </activity>');
 }
-if (!m.includes('K1WorkService')) m = m.replace('</application>', '    <service android:name=".K1WorkService" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>');
+if (!m.includes('K1WorkService')) m = m.replace('</application>', `    <service android:name="${javaPackage}.K1WorkService" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>`);
 write(mf, m);
 
 // 4b. name and identity the launcher shows; the beta build needs its own label and ids
