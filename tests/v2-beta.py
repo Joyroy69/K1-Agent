@@ -172,6 +172,18 @@ try:
     s2 = read(os.path.join(plain, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml'))
     check('production launch name kept', '<string name="app_name">K1</string>' in s2, s2)
     check('production has no beta marker', not os.path.exists(os.path.join(plain, 'k1-beta.json')))
+
+    # A production build run over a tree a beta build already stamped must put the launcher name
+    # back. The label used to be rewritten only when a beta name was supplied, so a phone that had
+    # the beta installed showed "K1 Beta" on the production package.
+    restamp = os.path.join(tmp, 'restamp')
+    fake_project(restamp)
+    node(ANDROID_SPEC, restamp, {'APP_VERSION': '2.0.0-beta.2', 'K1_APP_ID': BETA_ID, 'K1_APP_NAME': 'K1 Beta'})
+    node(ANDROID_SPEC, restamp, {'APP_VERSION': '2.0.0'})
+    s3 = read(os.path.join(restamp, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml'))
+    check('production relabel after beta', '<string name="app_name">K1</string>' in s3, s3)
+    check('production title after beta', '<string name="title_activity_main">K1</string>' in s3, s3)
+    check('production package_name after beta', '<string name="package_name">com.joyanto.k1agent</string>' in s3, s3)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

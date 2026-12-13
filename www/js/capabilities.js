@@ -378,6 +378,15 @@ export function chipLabel(caps, choiceId) {
 }
 
 /**
+ * The chip splits at its separator so the tail ("provider default", an effort value) can be dropped
+ * when the composer row is too narrow, leaving a whole word instead of a clipped one.
+ */
+export function chipParts(label) {
+  const at = String(label).indexOf(' \u00b7 ');
+  return at < 0 ? { head: label, tail: '' } : { head: label.slice(0, at), tail: label.slice(at + 1) };
+}
+
+/**
  * The single serializer. Each protocol gets only its own field: a chat request never carries
  * reasoning.effort, a Responses request never carries a top-level reasoning_effort, and an
  * Anthropic request never carries either.
