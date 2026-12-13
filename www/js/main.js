@@ -1,17 +1,17 @@
 // K1 (Android) - UI layer. All data stays on this phone.
 import { $, $$, esc, uid, fmtBytes, fmtTok, ago, dayKey, dayKeyAgo, copyText } from './util.js';
 import { db, kvGet, kvSet } from './db.js';
-import { secure, fs, App, Termux, AllFiles, Work, Launch, setBars, isNative, Speech } from './native.js';
+import { secure, fs, App, Termux, AllFiles, Work, Launch, setBars, isNative, Speech, bridgeStatus } from './native.js';
 import * as D from './diag.js';
 import { highlight, langOf } from './highlight.js';
 import { diffHtml } from './diffview.js';
 import { BINARY_EXT, isGitInternal } from './tools.js';
-import { PRESETS, QUICK_FILL, listModels, popularModels, likelySeesImages } from './providers.js';
+import { PRESETS, QUICK_FILL, listModels, popularModels, likelySeesImages, fetchModelMeta, errorKind } from './providers.js';
 import { getTermuxPath, setTermuxPath, hasCustomTermuxPath, runTermux, isRiskyCommand } from './termux.js';
 import * as CI from './ci.js';
 import { renderMarkdown, tableData, tableMarkdown, tableCsv } from './md.js';
 import { reader, speechParts, tableSentences } from './tts.js';
-import { reasoningFor, choiceLabel } from './capabilities.js';
+import { reasoningFor, choiceLabel, chipLabel, reasoningKey, describeRequest, serializeReasoning, fieldsText, metaFresh, SOURCE_LABEL } from './capabilities.js';
 import * as A from './agent.js';
 import * as G from './git.js';
 import { isSecretPath, isEnvLike, maskEnv, protectionOn, scrub, redactPatterns } from './secrets.js';
@@ -29,7 +29,7 @@ const S = {
   settings: null, providers: [], models: [], folders: [], chats: [],
   chat: null, folder: null, think: 'off', running: false, abort: null, runChat: null,
   approvals: new Map(), approvalTm: new Map(), els: new Map(), attach: [], sheetStack: [], queue: [],
-  msgCache: new Map(), liveGen: new Set(), autoRead: new Set(), ttsMsg: null, ttsVoices: null,
+  msgCache: new Map(), liveGen: new Set(), autoRead: new Set(), ttsMsg: null, ttsVoices: null, runReasoning: null,
 };
 const ICON = (n) => '<svg class="ic"><use href="#i-' + n + '"/></svg>';
 /** The folder the file tools work on right now: the project, or this chat's Scratch desk. */
@@ -191,6 +191,16 @@ function currentModelId() { return $('#modelSelect').value || (S.models[0] && S.
 // ------------------------------------------------------------ boot
 async function boot() {
   window.__stage = 'boot'; D.install(); fitViewport();
+  // A build whose plugins never reached the bridge still renders; say so at once instead of letting
+  // every native feature fail one by one with Capacitor's own wording.
+  if (isNative) {
+    bridgeStatus().then((b) => {
+      S.bridge = b;
+      if (b.ok) return;
+      D.log('error', 'Native bridge unavailable: ' + (b.error || 'K1Native did not answer'));
+      toast('This build cannot reach its Android bridge. See Settings > About > Diagnostics.');
+    });
+  }
   S.settings = await A.getSettings(); applyTheme(); CI.onBuild((w) => drawCi(w));
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   window.__stage = 'settings-ok';
@@ -573,20 +583,47 @@ const thinkSeconds = (ms) => {
   const s = Number(ms || 0) / 1000;
   return (s < 10 ? s.toFixed(1) : String(Math.round(s))) + ' s';
 };
+
+/**
+ * What a failed turn means and what the user can do about it. A refused reasoning level is its own
+ * case: the request itself was fine, so the answer is "change the level", not "check your key".
+ */
+function errorNote(m) {
+  if (!m.error || m.status !== 'error') return '';
+  const e = m.error;
+  const kind = e.kind || errorKind(e);
+  const t = {
+    'reasoning-rejected': ['Thinking level rejected', 'This model refused the level K1 sent. Open Thinking to pick another one, or use Auto.'],
+    auth: ['Key rejected', 'The provider refused this key. Check it in Settings > Providers.'],
+    'rate-limit': ['Rate limited', 'The provider is limiting this key right now. Wait a moment, then send again.'],
+    quota: ['No credit left', 'This key is out of credit or quota with the provider.'],
+    'not-found': ['Model or endpoint not found', 'Check the model id and the base URL in Settings > Providers.'],
+    server: ['Provider problem', 'The provider returned a server error. This is on their side; try again shortly.'],
+    network: ['No connection', 'K1 could not reach the provider. Check your internet and the base URL.'],
+    'native-plugin': ['Android bridge missing', 'This build cannot reach Android. Open Settings > About > Diagnostics.'],
+    cancelled: ['Stopped', 'You stopped this reply.'],
+  }[kind];
+  if (!t) return '';
+  return '<div class="note err" data-err="' + esc(kind) + '"><b>' + esc(t[0]) + '</b> ' + esc(t[1]) +
+    (e.status ? ' <span class="mut">(HTTP ' + e.status + ')</span>' : '') + '</div>';
+}
 /** The compact row: "Thought for 2.4 s" only when the provider gave us real timing. */
 function thinkLabelOf(m, live, sv) {
   const showMs = !sv || sv.thinkDuration !== false;
-  if (live && !m.text) return 'Thinking\u2026';
+  const summary = m.thoughtKind === 'summary';
+  if (live && !m.text) return summary ? 'Reasoning summary\u2026' : 'Thinking\u2026';
   // Under 100 ms the timing is noise, not evidence: show the plain row instead of "0.0 s".
-  if (showMs && m.thinkMs >= 100) return 'Thought for ' + thinkSeconds(m.thinkMs);
-  return live ? 'Thinking\u2026' : 'Thought';
+  if (showMs && m.thinkMs >= 100) return (summary ? 'Reasoning summary' : 'Thought') + ' for ' + thinkSeconds(m.thinkMs);
+  return live ? (summary ? 'Reasoning summary\u2026' : 'Thinking\u2026') : (summary ? 'Reasoning summary' : 'Thought');
 }
 /** Reasoning card. Visibility, auto-collapse and timing are Settings > Chat > Thinking. */
 function thinkHtml(m, live, el, sv) {
   const vis = (sv && sv.thinkVisible) || 'auto';
   if (vis === 'hidden') return '';
   if (!m.thought) {
-    // No provider-visible summary: a plain row, never an empty expand button.
+    // Explicit provider activity but no displayable text: one compact live row, no empty panel.
+    if (live && m.thinkStatus && !m.text) return '<div class="thinkrow live">' + ICON('bulb') + '<span class="lbl">Thinking\u2026</span></div>';
+    // No provider-visible reasoning: a plain row, never an empty expand button.
     if (!live && m.thinkMs >= 100 && sv && sv.thinkDuration !== false) return '<div class="thinkrow">' + ICON('bulb') + '<span class="lbl">' + thinkLabelOf(m, false, sv) + '</span></div>';
     return '';
   }
@@ -691,7 +728,11 @@ function renderMsg(m) {
     const txt = pacedText(m);
     let h = '';
     h += thinkHtml(m, live, el, sv);
-    if (txt) h += '<div class="body">' + renderMarkdown(txt) + '</div>';
+    const note = errorNote(m);
+    h += note;
+    // The typed note already says what happened, so the raw bracket line would only repeat it.
+    const shown = note ? String(txt).replace(/\n*\[Error: [^\]]*\]\s*$/, '') : txt;
+    if (shown) h += '<div class="body">' + renderMarkdown(shown) + '</div>';
     else if (live && !m.calls.length && !m.thought) h += '<div class="body"><span class="dots"></span></div>';
     if (live && m.text && txt.length < m.text.length) h += '<button type="button" class="showall" data-act="showall">Show full response</button>';
     if (!live && (m.text || m.status === 'error')) {
@@ -901,6 +942,16 @@ async function send(regenerate) {
   const chat = S.chat; const folder = S.folder; const think = S.think; const planOn = !!chat.plan; let runOk = true; S.queue = [];
   const here = () => !!(S.chat && S.chat.id === chat.id); // false while the user looks at another chat: the task keeps running, the screen is not touched
   S.abort = new AbortController(); S.runChat = chat; setRunning(true);
+  // The turn's snapshot: the chip keeps showing the live choice, and this records what this
+  // generation actually uses so "next" can be marked while it streams.
+  try {
+    const mi = currentModelInfo();
+    if (mi.model && mi.prov) {
+      const rr = A.reasoningChoice(chat, mi.prov, mi.model.apiModel, S.settings);
+      S.runReasoning = { key: rr.key, id: rr.id };
+    }
+  } catch (e) { S.runReasoning = null; }
+  drawThink();
   Work.start('Working on your request'); const t0 = Date.now();
   const ui = {
     onUser: (m) => { if (here()) renderMsg(m); },
@@ -924,7 +975,7 @@ async function send(regenerate) {
   } catch (e) {
     runOk = false; netLine(''); D.log('error', 'Agent run failed: ' + (e.message || e)); Work.done(false, String(e.message || 'Something went wrong').slice(0, 120), chat.id);
     toast(e.message || 'Something went wrong', { kind: 'err' });
-    const m = { chatId: chat.id, role: 'assistant', text: '[Error: ' + (e.message || 'failed') + ']', status: 'error', calls: [], at: Date.now() };
+    const m = { chatId: chat.id, role: 'assistant', text: '[Error: ' + (e.message || 'failed') + ']', status: 'error', calls: [], at: Date.now(), error: { kind: errorKind(e), status: e.status || 0, message: String(e.message || 'failed').slice(0, 300) } };
     m.id = await db.put('messages', m); if (here()) renderMsg(m);
   }
   if (S.queue.length) { // a message that never got picked up goes back into the box so nothing is lost
@@ -933,7 +984,7 @@ async function send(regenerate) {
   }
   const wasAway = !here(); const stopped = !!(S.abort && S.abort.signal.aborted);
   if (!wasAway && !stopped && runOk) autoReadLatest(chat);
-  Work.stop(); setRunning(false); S.abort = null; updateApproveBar(); loadChats();
+  Work.stop(); setRunning(false); S.abort = null; S.runReasoning = null; updateApproveBar(); loadChats();
   if (wasAway) { if (!stopped) toast('Task finished in \u201c' + (chat.title || 'New chat') + '\u201d', { result: true, action: { label: 'View', fn: () => openChat(chat.id) } }); return; }
   updateChangesChip(); drawRing(); if (planOn && runOk && !stopped) showPlanCard(); showTurnUndo(t0);
 }
@@ -1077,61 +1128,317 @@ function migrateChatReasoning() {
   if (!S.chat || S.chat.reasoning) return;
   const { model, prov } = currentModelInfo();
   if (!model || !prov) return;
-  A.migrateThink(S.chat, prov, model.apiModel);
+  A.migrateThink(S.chat, prov, model.apiModel, S.settings);
   persistChat();
+}
+/** The choice that will be sent for the next message, which is the snapshot while a reply streams. */
+function activeReasoningSnapshot() {
+  return S.runReasoning || null;
 }
 
 function drawThink() {
   migrateChatReasoning();
   const r = currentReasoning();
-  const label = choiceLabel(r.caps, r.id);
-  const tl = 'Thinking: ' + label + (r.caps.mandatory ? ' (always on for this model)' : '');
-  $('#thinkBtn').setAttribute('aria-label', tl);
-  $('#thinkBtn').title = tl;
-  $('#thinkBtn').classList.toggle('on', !!r.caps.supported && r.id !== 'auto');
+  const chip = $('#thinkChip');
+  const label = chipLabel(r.caps, r.id);
+  const snap = activeReasoningSnapshot();
+  // While a reply streams, the chip names where the running choice came from and says that a change
+  // now lands on the next message, so a tap never looks like it rewrote the request in flight.
+  const next = snap && snap.key === r.key && snap.id !== r.id;
+  const source = SOURCE_LABEL[r.caps.source] || 'Not known';
+  if (chip) {
+    chip.textContent = next ? label + ' \u00b7 next' : (snap ? label + ' \u00b7 ' + source : label);
+    const tl = 'Reasoning: ' + label + ' \u00b7 ' + source + (next ? '. Applies to your next message' : '') + '. Tap to change.';
+    chip.setAttribute('aria-label', tl); chip.title = tl;
+    chip.classList.toggle('on', r.id !== 'auto');
+    chip.classList.toggle('unknown', r.caps.control === 'unknown');
+  }
+  const btn = $('#thinkBtn');
+  const tl2 = 'Thinking: ' + label + (r.caps.control === 'mandatory' ? ' (always on for this model)' : '') + (r.caps.control === 'unknown' ? ' (provider default)' : '');
+  btn.setAttribute('aria-label', tl2); btn.title = tl2;
+  btn.classList.toggle('on', r.id !== 'auto');
+}
+/** Save one choice for this chat and route, and remember it as the default for this route. */
+async function setReasoning(id, opts) {
+  const { model, prov } = currentModelInfo();
+  if (!S.chat || !model || !prov) return;
+  const r = A.reasoningChoice(S.chat, prov, model.apiModel, S.settings);
+  const o = opts || {};
+  S.chat.reasoning = { key: r.key, id };
+  S.think = legacyThink(id);
+  S.chat.think = S.think;
+  const byModel = { ...(S.settings.reasoningByModel || {}) };
+  byModel[r.key] = id;
+  S.settings.reasoningByModel = byModel;
+  await persistChat();
+  if (o.defaultForNew) {
+    const defaults = { ...(S.settings.reasoningDefaultByRoute || {}) };
+    defaults[r.key] = id;
+    S.settings.reasoningDefaultByRoute = defaults;
+    await save({ reasoningDefaultByRoute: defaults });
+  }
+  await save({ reasoningByModel: byModel });
+  drawThink();
+}
+
+/** The reasoning-related request fields, exactly as the transport will serialize them. */
+function reasoningPreview(caps, id) {
+  return describeRequest(caps, id, caps.route.protocol);
+}
+
+/** One compact line naming the protocol in words a user can check against provider docs. */
+function protocolLabel(p) {
+  if (p === 'messages') return 'Anthropic Messages (/v1/messages)';
+  if (p === 'responses') return 'Responses (/v1/responses)';
+  return 'Chat Completions (/chat/completions)';
 }
 
 /** Screenshot 2 regression: a scrollable, accessible sheet instead of the old fixed popup. */
 function openThinkSheet() {
   migrateChatReasoning();
   const { model, prov } = currentModelInfo();
-  const body = sheet('Thinking');
+  const body = sheet('Reasoning');
   if (!model || !prov) { body.innerHTML = '<div class="note">Pick a model first, then choose how hard it thinks.</div>'; return; }
-  const r = A.reasoningChoice(S.chat || {}, prov, model.apiModel, S.settings);
+  const r = A.reasoningChoice(S.chat, prov, model.apiModel, S.settings);
   const caps = r.caps;
+  const prev = reasoningPreview(caps, r.id);
+  const fresh = caps.fresh ? (metaFresh(caps.fresh) ? 'Refreshed ' + ago(caps.fresh) : 'Stale since ' + ago(caps.fresh)) : '';
+  const def = caps.default ? choiceLabel(caps, caps.default) : '';
+  const snap = activeReasoningSnapshot();
+  const streaming = snap && snap.key === r.key && snap.id !== r.id;
+  // Even a route with nothing to choose gets one selectable row (Auto / Provider managed), so the
+  // sheet never looks broken and the explanation sits next to the value it explains.
+  const showList = caps.options.length > 0;
   body.innerHTML =
-    '<div class="think-head"><div class="th-m">' + esc(model.apiModel) + '</div><div class="th-s">' + esc(prov.name) + ' \u00b7 ' + (caps.supported ? 'reasoning effort' : 'provider-managed') + '</div></div>' +
+    '<div class="think-head"><div class="th-m">' + esc(model.apiModel) + '</div><div class="th-s">' + esc(prov.name) + ' \u00b7 ' + esc(protocolLabel(caps.route.protocol)) + ' \u00b7 ' + esc(controlLabel(caps.control)) + '</div></div>' +
+    '<div class="kv"><span>Capabilities</span><span>' + esc(SOURCE_LABEL[caps.source] || 'Not known') + (fresh ? ' \u00b7 ' + esc(fresh) : '') + '</span></div>' +
+    '<div class="kv"><span>Current</span><span>' + esc(chipLabel(caps, r.id)) + '</span></div>' +
+    (def ? '<div class="kv"><span>Provider default</span><span>' + esc(def) + '</span></div>' : '') +
+    '<div class="kv"><span>Sends</span><span class="mono">' + esc(prev.requested) + '</span></div>' +
+    (r.stale ? '<div class="note warn">The saved level "' + esc(r.stale) + '" is not offered for this route any more, so K1 is showing Auto. Pick a level to replace it.</div>' : '') +
+    (streaming ? '<div class="note">A reply is streaming with ' + esc(choiceLabel(caps, snap.id)) + '. This choice applies to your next message.</div>' : '') +
     '<div class="note th-note">' + esc(caps.note) + '</div>' +
-    '<div class="optlist" role="radiogroup" aria-label="Reasoning effort">' +
-      caps.options.map((o) => '<button type="button" class="opt' + (o.id === r.id ? ' on' : '') + '" role="radio" aria-checked="' + (o.id === r.id ? 'true' : 'false') + '" data-think="' + o.id + '">' +
+    (showList ? '<div class="optlist" role="radiogroup" aria-label="Reasoning effort">' +
+      caps.options.map((o) => '<button type="button" class="opt' + (o.id === r.id ? ' on' : '') + '" role="radio" aria-checked="' + (o.id === r.id ? 'true' : 'false') + '" data-think="' + esc(o.id) + '">' +
         '<span class="o-l">' + esc(o.label) + '</span><span class="o-h">' + esc(o.hint || '') + '</span>' + (o.id === r.id ? ICON('check') : '') + '</button>').join('') +
+      '</div>' : '') +
+    '<div class="row2">' +
+      '<button id="thSettings" class="btn" type="button">' + ICON('gear') + '<span class="lbl">Configure</span></button>' +
+      '<button id="thRefresh" class="btn" type="button">' + ICON('refresh') + '<span class="lbl">Refresh</span></button>' +
     '</div>' +
-    '<div class="note th-scope">Saved for this chat with ' + esc(model.apiModel) + '. Other chats and models keep their own choice. Changes apply to the next message, not one already streaming.</div>' +
+    (caps.profile || r.id !== 'auto' ? '<button id="thReset" class="btn" type="button" style="width:100%;margin-top:8px"><span class="lbl">Reset to automatic</span></button>' : '') +
+    '<div class="note th-scope">Saved for this chat and this route (' + esc(prov.name) + ' \u00b7 ' + esc(model.apiModel) + '). Other chats, models and accounts keep their own choice. A change applies to your next message, never to a reply already streaming.</div>' +
     (caps.docs ? '<a class="btn th-docs" href="' + esc(caps.docs) + '" target="_blank" rel="noopener"><span class="lbl">Provider documentation</span></a>' : '');
   $$('[data-think]', body).forEach((b) => b.onclick = async () => {
     const id = b.dataset.think;
-    if (!S.chat) return;
-    S.chat.reasoning = { key: r.key, id };
-    S.think = legacyThink(id);
-    S.chat.think = S.think;
-    const byModel = { ...(S.settings.reasoningByModel || {}) };
-    byModel[r.key] = id;
-    S.settings.reasoningByModel = byModel;
-    await persistChat();
-    await save({ reasoningByModel: byModel });
-    drawThink();
+    await setReasoning(id);
     closeSheet();
-    toast('Thinking: ' + choiceLabel(caps, id));
+    toast('Reasoning: ' + choiceLabel(caps, id));
   });
+  $('#thSettings', body).onclick = () => openReasoningSettings(prov, model);
+  $('#thRefresh', body).onclick = async () => { await refreshReasoningMeta(prov, model); openThinkSheet(); };
+  const rst = $('#thReset', body);
+  if (rst) rst.onclick = async () => {
+    const profiles = { ...(S.settings.reasoningProfiles || {}) };
+    delete profiles[r.key];
+    S.settings.reasoningProfiles = profiles;
+    await save({ reasoningProfiles: profiles });
+    await setReasoning('auto');
+    closeSheet();
+    toast('Reset to automatic');
+  };
+}
+
+/**
+ * Settings > Providers > [connection] > Models > [model] > Reasoning.
+ * Automatic detection, Provider managed and Manual configuration, with the evidence, a local
+ * preview of only the reasoning fields, and a Refresh that never blocks chat.
+ */
+function openReasoningSettings(prov, model) {
+  const body = sheet('Reasoning \u00b7 ' + model.apiModel, { back: openSettings });
+  const r = A.reasoningChoice(S.chat || {}, prov, model.apiModel, S.settings);
+  const caps = r.caps;
+  const profile = (S.settings.reasoningProfiles || {})[r.key] || null;
+  const mode = profile ? (profile.kind === 'managed' ? 'managed' : 'manual') : 'auto';
+  const meta = (S.settings.reasoningMeta || {})[r.key] || null;
+  const fresh = caps.fresh ? (metaFresh(caps.fresh) ? 'Refreshed ' + ago(caps.fresh) : 'Stale since ' + ago(caps.fresh)) : 'Never refreshed';
+  const seg = (id, opts, cur) => '<div class="seg" id="' + id + '">' + opts.map(([v, l]) => '<button type="button" class="btn sm' + (v === cur ? ' on' : '') + '" data-v="' + v + '"><span class="lbl">' + l + '</span></button>').join('') + '</div>';
+  const valuesText = profile && profile.values ? profile.values.map((v) => v.label || v.value).join(', ') : '';
+
+  body.innerHTML =
+    '<div class="think-head"><div class="th-m">' + esc(model.apiModel) + '</div><div class="th-s">' + esc(prov.name) + ' \u00b7 ' + esc(protocolLabel(caps.route.protocol)) + '</div></div>' +
+    '<div class="kv"><span>Capabilities</span><span>' + esc(SOURCE_LABEL[caps.source] || 'Not known') + '</span></div>' +
+    '<div class="kv"><span>Last refresh</span><span>' + esc(fresh) + '</span></div>' +
+    '<div class="kv"><span>Reasoning</span><span>' + esc(controlLabel(caps.control)) + '</span></div>' +
+    (caps.control === 'unknown' ? '<div class="note warn">Effort values unknown. K1 sends no reasoning field, so chat works with the provider default. Refresh to read the provider\'s model record, or configure the values your provider documents.</div>' : '') +
+    '<div class="field"><span>How K1 decides</span>' + seg('rsMode', [['auto', 'Automatic'], ['managed', 'Provider managed'], ['manual', 'Manual']], mode) +
+      '<small><b>Automatic</b> uses verified documentation and the provider\'s own model record. <b>Provider managed</b> sends nothing and lets the provider decide. <b>Manual</b> saves the values you enter for this exact route only.</small></div>' +
+    '<div id="rsManual" class="' + (mode === 'manual' ? '' : 'hidden') + '">' +
+      '<label class="field"><span>Protocol for this connection</span><select id="rsProto">' +
+        [['chat', 'Chat Completions (/chat/completions)'], ['responses', 'Responses (/responses)'], ['messages', 'Anthropic Messages (/v1/messages)']]
+          .map(([v, l]) => '<option value="' + v + '"' + (caps.route.protocol === v ? ' selected' : '') + '>' + l + '</option>').join('') +
+      '</select><small>Only the adapter fields for this protocol are sent. Changing it changes where every model on this connection goes, so check the preview.</small></label>' +
+      '<label class="field"><span>Value type</span><select id="rsKind">' +
+        [['effort', 'Effort names (reasoning_effort / reasoning.effort)'], ['budget', 'Token budget (thinking.budget_tokens)'], ['adaptive', 'Adaptive thinking']]
+          .map(([v, l]) => '<option value="' + v + '"' + ((profile && profile.kind) === v ? ' selected' : (v === 'effort' ? ' selected' : '')) + '>' + l + '</option>').join('') +
+      '</select></label>' +
+      '<label class="field"><span>Effort names, in order</span><input id="rsValues" value="' + esc(valuesText) + '" placeholder="low, medium, high" autocapitalize="off" autocomplete="off"><small>Provider-defined names, separated by commas. K1 sends each name unchanged and keeps their order and case. No Off is added unless you list it.</small></label>' +
+      '<label class="field"><span>Default for new chats</span><input id="rsDefault" value="' + esc(profile && profile.default ? profile.default : '') + '" placeholder="medium" autocapitalize="off" autocomplete="off"><small>Optional. Shown as the provider default in the sheet; Auto still sends nothing unless you pick it.</small></label>' +
+      '<div class="field"><span>Displayable output</span>' + seg('rsDisplay', [['', 'Unknown'], ['text', 'Thinking text'], ['summary', 'Summary'], ['status', 'Status'], ['usage', 'Usage'], ['none', 'None']], (profile && profile.display) || '') + '<small>What this route is documented to return. It only labels the panel; K1 never asks for extra output just to fill it.</small></div>' +
+      '<label class="field"><span>Budget bounds</span><input id="rsMin" type="number" min="0" step="1" value="' + esc(profile && profile.min ? String(profile.min) : '1024') + '"><small>Minimum thinking tokens accepted by this route, when the budget type is used.</small></label>' +
+      '<div class="note">Manual values are labelled <b>User configured</b> and stay unverified until the provider documents them. Save overrides survive restarts and refreshes.</div>' +
+    '</div>' +
+    '<div class="row2" style="margin-top:8px">' +
+      '<button id="rsRefresh" class="btn" type="button">' + ICON('refresh') + '<span class="lbl">Refresh</span></button>' +
+      '<button id="rsReset" class="btn" type="button">' + ICON('x') + '<span class="lbl">Reset to automatic</span></button>' +
+    '</div>' +
+    '<div id="rsPreview" class="note mono"></div>' +
+    '<button id="rsSave" class="btn primary" type="button" style="width:100%;margin-top:8px"><span class="lbl">Save</span></button>' +
+    (caps.docs ? '<a class="btn th-docs" href="' + esc(caps.docs) + '" target="_blank" rel="noopener"><span class="lbl">Provider documentation</span></a>' : '') +
+    (meta && meta.source ? '<div class="note">Model record read from ' + esc(meta.source) + '</div>' : '');
+
+  const drawPreview = () => {
+    const kind = $('#rsKind', body).value;
+    const proto = $('#rsProto', body).value;
+    const vals = String($('#rsValues', body).value || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const payload = kind === 'budget' ? { budget: Number($('#rsMin', body).value) || 0 } : kind === 'adaptive' ? { mode: 'adaptive' } : { effort: vals[0] || 'medium' };
+    const fields = serializeReasoning(proto, payload);
+    const el = $('#rsPreview', body);
+    if (el) el.textContent = 'Preview: ' + (fields ? fieldsText(fields) : 'No explicit effort') + ' (nothing is sent until you pick a level in chat)';
+  };
+  $$('#rsMode .btn', body).forEach((b) => b.onclick = () => {
+    $$('#rsMode .btn', body).forEach((x) => x.classList.toggle('on', x === b));
+    $('#rsManual', body).classList.toggle('hidden', b.dataset.v !== 'manual');
+    drawPreview();
+  });
+  ['rsKind', 'rsProto', 'rsValues', 'rsMin'].forEach((id) => { const el = $('#' + id, body); if (el) el.oninput = drawPreview; });
+  drawPreview();
+
+  $('#rsRefresh', body).onclick = async () => { await refreshReasoningMeta(prov, model); openReasoningSettings(prov, model); };
+  $('#rsReset', body).onclick = async () => {
+    const profiles = { ...(S.settings.reasoningProfiles || {}) };
+    delete profiles[r.key];
+    S.settings.reasoningProfiles = profiles;
+    await save({ reasoningProfiles: profiles });
+    await setReasoning('auto');
+    toast('Reset to automatic');
+    openReasoningSettings(prov, model);
+  };
+  $('#rsSave', body).onclick = async () => {
+    const chosen = ($('#rsMode .btn.on', body) || {}).dataset;
+    const modeV = chosen ? chosen.v : 'auto';
+    const profiles = { ...(S.settings.reasoningProfiles || {}) };
+    const proto = $('#rsProto', body).value;
+    if (modeV === 'auto') delete profiles[r.key];
+    else if (modeV === 'managed') profiles[r.key] = { kind: 'managed', at: Date.now() };
+    else {
+      const kind = $('#rsKind', body).value;
+      const names = String($('#rsValues', body).value || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12);
+      if (!names.length) { toast('Enter at least one value name', { kind: 'warn' }); return; }
+      const values = names.map((n) => ({ id: n.toLowerCase().replace(/[^a-z0-9_-]+/g, '-'), label: n, value: n }));
+      const def = String($('#rsDefault', body).value || '').trim();
+      const disp = ($('#rsDisplay .btn.on', body) || {}).dataset;
+      profiles[r.key] = { kind, values, default: def ? (values.find((v) => v.value.toLowerCase() === def.toLowerCase()) || {}).id || null : null, display: disp ? disp.v : '', min: Number($('#rsMin', body).value) || 1024, at: Date.now() };
+    }
+    S.settings.reasoningProfiles = profiles;
+    await save({ reasoningProfiles: profiles });
+    if (proto !== caps.route.protocol) {
+      const providers = S.providers.map((p) => (p.id === prov.id ? { ...p, protocol: proto, type: proto === 'messages' ? 'anthropic' : 'openai' } : p));
+      S.providers = providers; await A.saveProviders(providers);
+    }
+    const byModel = { ...(S.settings.reasoningByModel || {}) };
+    delete byModel[r.key];
+    S.settings.reasoningByModel = byModel; await save({ reasoningByModel: byModel });
+    toast('Reasoning saved');
+    drawThink();
+    openThinkSheet();
+  };
+}
+
+function controlLabel(c) {
+  // An unknown route still behaves as provider-managed: K1 sends nothing and the provider decides.
+  // The difference is only in how sure K1 is, which the Capabilities line already says.
+  return ({ unknown: 'Provider managed', unsupported: 'No reasoning', 'provider-managed': 'Provider managed', mandatory: 'Always on', configurable: 'Configurable' })[c] || 'Provider managed';
+}
+
+/** Read the provider's own model record. Never blocks chat, never sends a prompt. */
+async function refreshReasoningMeta(prov, model) {
+  const key = reasoningKey(prov, model.apiModel);
+  let apiKey = '';
+  try { apiKey = (await secure.get(A.keyName(prov.id))) || ''; } catch (e) { apiKey = ''; }
+  if (!apiKey) { toast('Add the key for ' + prov.name + ' first', { kind: 'warn' }); return; }
+  toast('Refreshing model information...');
+  try {
+    const meta = await fetchModelMeta(prov, apiKey, model.apiModel);
+    const all = { ...(S.settings.reasoningMeta || {}) };
+    if (!meta) { delete all[key]; }
+    else all[key] = meta;
+    S.settings.reasoningMeta = all;
+    await save({ reasoningMeta: all });
+    toast(meta ? 'Model information updated' : 'This provider publishes no model record; nothing changed');
+  } catch (e) {
+    toast(String((e && e.message) || e), { kind: 'err' });
+  }
+  drawThink();
+}
+
+/**
+ * Assistant message > Details. Read from that message's own saved record, never from the composer,
+ * so an old reply keeps the settings it was actually sent with.
+ */
+function openMsgDetails(m) {
+  const body = sheet('Details');
+  const q = m.request || null;
+  const kv = (k, v, cls) => '<div class="kv"><span>' + esc(k) + '</span><span' + (cls ? ' class="' + cls + '"' : '') + '>' + esc(v) + '</span></div>';
+  let h = '';
+  if (!q) {
+    h += '<div class="note">Not recorded. This reply was sent by an earlier version of K1, so its reasoning settings are unknown. New replies record what was requested and what the provider reported.</div>';
+    h += kv('Model', m.model || 'Not recorded');
+  } else {
+    const caps = reasoningFor({ id: '', name: q.connection, baseUrl: q.endpoint || '', protocol: q.protocol }, q.model, { profiles: S.settings.reasoningProfiles, meta: S.settings.reasoningMeta });
+    const selLabel = q.selected ? choiceLabel(caps, q.selected) : (m.reasoningChoice === 'auto' ? 'Auto' : (m.reasoningChoice || 'Auto'));
+    h += '<div class="h3">Reasoning</div>';
+    h += kv('Selected', selLabel);
+    h += kv('Requested', q.requested || 'Not sent');
+    const def = caps.default ? choiceLabel(caps, caps.default) : '';
+    h += kv('Provider default', def || 'Not documented');
+    h += kv('Applied', q.applied === 'rejected' ? 'Rejected by the provider' : q.applied === 'accepted' ? 'Not reported by provider (request accepted)' : 'Not reported by provider');
+    h += kv('Capability source', SOURCE_LABEL[q.source] || 'Not known');
+    if (m.rejected) h += '<div class="note warn">The provider rejected ' + esc(m.rejected.field || 'the reasoning field') + (m.rejected.value ? ' "' + esc(m.rejected.value) + '"' : '') + (m.rejected.status ? ' with HTTP ' + m.rejected.status : '') + '. Nothing was retried automatically. Open Reasoning to change the level, refresh what the provider supports, or retry with Auto.</div>';
+    h += '<div class="h3">Request</div>';
+    h += kv('Provider', q.connection || 'Not recorded');
+    h += kv('Model requested', q.model || 'Not recorded');
+    if (q.modelReturned) h += kv('Model returned', q.modelReturned);
+    h += kv('Protocol', protocolLabel(q.protocol));
+    h += kv('Endpoint', q.endpoint || 'Not recorded');
+    h += kv('Status', m.status === 'error' ? 'Failed' : m.status === 'streaming' ? 'Streaming' : 'Completed');
+    if (q.dur != null) h += kv('Total duration', (q.dur / 1000).toFixed(1) + ' s');
+    if (q.ttfb != null) h += kv('Time to first answer', (q.ttfb / 1000).toFixed(1) + ' s');
+    h += kv('Input tokens', m.tin != null && m.tin !== 0 ? fmtTok(m.tin) : 'Not reported');
+    h += kv('Output tokens', m.tout != null && m.tout !== 0 ? fmtTok(m.tout) : 'Not reported');
+    if (q.reasoningTokens) h += kv('Reasoning tokens', fmtTok(q.reasoningTokens));
+    if (q.cost != null) h += kv('Cost', '$' + Number(q.cost).toFixed(6) + ' (provider reported)');
+    h += kv('Request ID', q.requestId || 'Not returned');
+    if (q.requestId) h += '<div class="note">Compare this id with the provider\'s own activity log. A request id, a 200 response or a token count does not prove the effort level; only a documented provider report of the effective effort does.</div>';
+    if (m.thought) h += kv('Reasoning shown', m.thoughtKind === 'summary' ? 'Summary only (not a full trace)' : 'Displayable thinking text');
+    else h += kv('Reasoning shown', 'None returned');
+  }
+  const turn = [...S.msgCache.values()].filter((x) => x.chatId === m.chatId && x.role === 'assistant' && x.request && x.id <= m.id).sort((a, b) => a.id - b.id);
+  if (turn.length > 1) {
+    h += '<div class="h3">Requests in this turn</div>' + turn.slice(-6).map((x) => '<div class="kv"><span>' + esc(x.request.model || '') + ' \u00b7 ' + esc(x.request.protocol || '') + '</span><span>' + esc(x.request.requested || 'Not sent') + '</span></div>').join('');
+  }
+  body.innerHTML = h;
 }
 
 /** Secondary answer actions live behind the overflow button. */
 function openMsgMenu(anchor, m) {
   popMenu(anchor, [
+    { a: 'details', icon: 'info', label: 'Details' },
     { a: 'copy-md', icon: 'code', label: 'Copy as Markdown' },
     { a: 'share', icon: 'upload', label: 'Share answer' },
     { a: 'report', icon: 'flag', label: 'Report this reply' },
   ], async (a) => {
+    if (a === 'details') { openMsgDetails(m); return; }
     if (a === 'copy-md') { toast(await copyText(m.text || '') ? 'Answer copied as Markdown' : 'Could not copy'); return; }
     if (a === 'report') { reportReply(m.id); return; }
     const file = new File([m.text || ''], 'k1-answer.md', { type: 'text/markdown' });
@@ -2173,7 +2480,7 @@ function openSettings() {
     S.providers.map((p) => '<div class="row-item">' + ICON('key') + '<div class="grow"><div class="t">' + esc(p.name) + '</div><div class="s">' + esc(p.baseUrl) + '</div></div><button class="btn sm" data-key="' + p.id + '"><span class="lbl">Change key</span></button><button class="icon-btn" data-rp="' + p.id + '" aria-label="Remove">' + ICON('trash') + '</button></div>').join('') +
     '<button id="addProv" class="btn" style="width:100%;margin-top:8px">' + ICON('plus') + '<span class="lbl">Add provider</span></button>' +
     '<div class="h3">Models</div>' +
-    S.models.map((m) => '<div class="row-item"><div class="grow"><div class="t">' + esc(m.apiModel) + '</div><div class="s">' + esc((S.providers.find((x) => x.id === m.providerId) || {}).name || '') + '</div></div><button class="icon-btn" data-rmm="' + m.id + '" aria-label="Remove ' + esc(m.apiModel) + '">' + ICON('x') + '</button></div>').join('') +
+    S.models.map((m) => '<div class="row-item"><div class="grow"><div class="t">' + esc(m.apiModel) + '</div><div class="s">' + esc((S.providers.find((x) => x.id === m.providerId) || {}).name || '') + '</div></div><button class="btn sm" data-rsm="' + esc(m.id) + '"><span class="lbl">Reasoning</span></button><button class="icon-btn" data-rmm="' + m.id + '" aria-label="Remove ' + esc(m.apiModel) + '">' + ICON('x') + '</button></div>').join('') +
     S.providers.map((p) => '<button class="btn" data-am="' + p.id + '" style="width:100%;margin-top:8px">' + ICON('plus') + '<span class="lbl">Add model to ' + esc(p.name) + '</span></button>').join('') +
     '<div class="h3">Chat</div>' +
     '<label class="field"><span>Default model</span><select id="setModel">' + S.models.map((m) => '<option value="' + esc(m.id) + '"' + (m.id === st.defaultModel ? ' selected' : '') + '>' + esc(modelLabel(m)) + '</option>').join('') + '</select></label>' +
@@ -2225,10 +2532,17 @@ function openSettings() {
     '<div class="h3">Cleanup</div><div class="kv"><span>Used by K1</span><span id="clUsed">...</span></div><div class="kv"><span>Can be cleared</span><span id="clFree">...</span></div><div class="note" style="text-align:left">Old backups, the log and unused scratch files. Chats and keys stay.</div><button id="clFreeBtn" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Free up space</span></button><button id="clPics" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Remove pictures from chats</span></button>' +
     '<div class="h3">Help</div><button id="diagBtn" class="btn" style="width:100%;margin-bottom:8px"><span class="lbl">Diagnostics log</span></button>' +
     '<div class="h3">About</div><div class="kv"><span>Version</span><span>' + APP_VERSION + '</span></div><div class="kv"><span>Storage</span><span>On this phone only</span></div><div class="kv"><span>Developer</span><span>Joyanto Roy Chowdhury</span></div><div class="kv"><span>Updates</span><span id="updState">Not checked</span></div>' +
+    '<div class="kv"><span>Android bridge</span><span id="brState">Checking...</span></div>' +
     '<div id="updBox" style="margin-top:10px"></div>' +
     '<a id="srcBtn" class="btn" href="' + REPO_URL + '" target="_blank" rel="noopener" style="width:100%;margin-top:8px;text-decoration:none;justify-content:center"><span class="lbl">Source code on GitHub</span></a>' +
-    '<button id="licBtn" class="btn" style="width:100%;margin-top:8px"><span class="lbl">Licenses</span></button>';
-  drawUpdate(body); $('#licBtn', body).onclick = openLicenses;
+    '<button id="licBtn" class="btn" style="width:100%;margin-top:8px"><span class="lbl">Licenses</span></button>' +
+    '<button id="brBtn" class="btn" style="width:100%;margin-top:8px"><span class="lbl">Diagnostics</span></button>';
+  drawUpdate(body); $('#licBtn', body).onclick = openLicenses; $('#brBtn', body).onclick = openBridgeDiag;
+  bridgeStatus().then((b) => {
+    const el = $('#brState', body); if (!el) return;
+    el.textContent = b.ok ? 'Ready' : b.native ? 'Unavailable' : 'Not applicable';
+    if (!b.ok && b.native) el.className = 'err';
+  });
   const bindSeg = (id, fn) => $$('#' + id + ' .btn', body).forEach((b) => b.onclick = () => { $$('#' + id + ' .btn', body).forEach((x) => x.classList.toggle('on', x === b)); fn(b.dataset.v); });
   bindSeg('setMode', (v) => { save({ mode: v }).then(() => drawRing()); }); bindSeg('setThink', (v) => save({ defaultThink: v }));
   const redrawMessages = () => S.msgCache.forEach((m) => { if (S.els.get(m.id)) renderMsg(m); });
@@ -2272,6 +2586,11 @@ function openSettings() {
   };
   $('#addProv').onclick = () => showSetup(false);
   $$('[data-am]', body).forEach((b) => b.onclick = () => openAddModels(S.providers.find((x) => x.id === b.dataset.am)));
+  $$('[data-rsm]', body).forEach((b) => b.onclick = () => {
+    const mm = S.models.find((x) => x.id === b.dataset.rsm);
+    const pp = mm && S.providers.find((x) => x.id === mm.providerId);
+    if (mm && pp) openReasoningSettings(pp, mm);
+  });
   $$('[data-rmm]', body).forEach((b) => b.onclick = async () => {
     S.models = S.models.filter((m) => m.id !== b.dataset.rmm); await A.saveModels(S.models);
     if (S.settings.defaultModel === b.dataset.rmm) await save({ defaultModel: S.models[0] ? S.models[0].id : '' });
@@ -2416,6 +2735,31 @@ function save(p) {
   S.settings = { ...S.settings, ...p };
   saveChain = saveChain.then(() => A.saveSettings(p)).catch(() => {});
   return saveChain;
+}
+
+/** Settings > About > Diagnostics: what the running app can actually reach, without any user data. */
+async function openBridgeDiag() {
+  const body = sheet('Diagnostics', { back: openSettings });
+  body.innerHTML = '<div class="note">Checking the Android side...</div>';
+  const b = await bridgeStatus();
+  const row = (k, v) => '<div class="kv"><span>' + esc(k) + '</span><span>' + esc(String(v)) + '</span></div>';
+  const yes = (x) => (x ? 'Available' : 'Missing');
+  body.innerHTML =
+    '<div class="h3">Build</div>' +
+    row('Version', APP_VERSION) +
+    row('Variant', UPDATE_CHANNEL === 'beta' ? 'Test build' : 'Stable') +
+    row('Application id', b.package || 'unknown') +
+    row('Android', b.sdk ? 'API ' + b.sdk : 'not available') +
+    row('Capacitor', b.capacitor || 'unknown') +
+    '<div class="h3">Native bridge</div>' +
+    row('Runtime', b.native ? 'Android WebView' : 'Browser') +
+    row('K1Native', b.ok ? 'Available' : (b.native ? 'Unavailable' : 'Not applicable')) +
+    row('K1Git', b.native ? yes(b.git) : 'Not applicable') +
+    row('K1Remote', b.native ? yes(b.remote) : 'Not applicable') +
+    row('Text to speech', b.native ? yes(b.tts) : 'Not applicable') +
+    (b.error ? '<div class="note" style="text-align:left;color:#e5484d">' + esc(b.error) + '</div>' : '') +
+    '<div class="note" style="text-align:left">No keys, chats, files or provider addresses are shown here. ' +
+    'If K1Native is missing, nothing that talks to the phone can work: reinstall a build that registers it.</div>';
 }
 
 /** What the app did and what failed. Tokens and keys are masked, so the text is safe to share. */
@@ -3103,6 +3447,8 @@ function wire() {
   $('#planBtn').onclick = () => { if (!S.chat) return; S.chat.plan = !S.chat.plan; drawPlan(); persistChat(); toast(S.chat.plan ? 'Plan mode on: I only read and plan' : 'Plan mode off'); };
   $('#stopBtn').onclick = () => { if (S.running && runHere()) stopRun(); };
   $('#thinkBtn').onclick = (e) => { e.stopPropagation(); openThinkSheet(); };
+  const tchip = $('#thinkChip');
+  if (tchip) tchip.onclick = (e) => { e.stopPropagation(); openThinkSheet(); };
   const jb = $('#jumpBtn'); if (jb) jb.onclick = () => scrollEnd(true);
   $('#messages').addEventListener('scroll', () => {
   const m = $('#messages');

@@ -2,8 +2,8 @@
 // asks the user before every change, keeps backups for Undo, learns memory notes, records usage.
 import { db, kvGet, kvSet } from './db.js';
 import { secure, fs } from './native.js';
-import { stream, complete } from './providers.js';
-import { reasoningFor, payloadFor, reasoningKey } from './capabilities.js';
+import { stream, complete, errorKind } from './providers.js';
+import { reasoningFor, payloadFor, reasoningKey, describeRequest, serializeReasoning, fieldsText, PROTO } from './capabilities.js';
 import { TOOLS, WRITE_TOOLS, BINARY_EXT, runRead, planWrite, applyWrite, undoBackup, globRe } from './tools.js';
 import { estimateTokens, uid, dayKey } from './util.js';
 import { isRepo, resetGitCache } from './git.js';
@@ -71,7 +71,7 @@ const PLAN_TOOL = {
     required: ['steps'],
   },
 };
-export const defaults = { theme: 'system', mode: 'balanced', maxSteps: 20, autoApply: false, autoDefault: false, maxOut: 32000, autoLearn: true, defaultModel: '', defaultThink: 'off', termux: false, gitTokenTermux: true, protectSecrets: true, outsideAsk: 'server', quietToasts: true, imageProvider: '', imageModel: '', customSystemPrompt: '', customSystemPromptMode: 'append', thinkVisible: 'auto', thinkAutoCollapse: true, thinkDuration: true, thinkSpeed: 'smooth', streamMode: 'smooth', ttsOn: false, ttsAuto: false, ttsVoice: '', ttsRate: 1, reasoningByModel: {} };
+export const defaults = { theme: 'system', mode: 'balanced', maxSteps: 20, autoApply: false, autoDefault: false, maxOut: 32000, autoLearn: true, defaultModel: '', defaultThink: 'off', termux: false, gitTokenTermux: true, protectSecrets: true, outsideAsk: 'server', quietToasts: true, imageProvider: '', imageModel: '', customSystemPrompt: '', customSystemPromptMode: 'append', thinkVisible: 'auto', thinkAutoCollapse: true, thinkDuration: true, thinkSpeed: 'smooth', streamMode: 'smooth', ttsOn: false, ttsAuto: false, ttsVoice: '', ttsRate: 1, reasoningByModel: {}, reasoningDefaultByRoute: {}, reasoningProfiles: {}, reasoningMeta: {} };
 
 export async function getSettings() {
   const st = await kvGet('settings', {});
@@ -227,24 +227,31 @@ async function readK1(folder) {
 
 
 /**
- * The reasoning choice for this chat and model. Saved per conversation, provider, endpoint and
- * model; a model we have no verified data for always falls back to Auto (send nothing).
+ * The reasoning choice for this chat and model. Saved per conversation, connection, endpoint,
+ * protocol and exact model; a route we have no data for always falls back to Auto (send nothing).
+ * The capability record is built from the verified table, the cached provider metadata and the
+ * user's saved profiles, in that order of precedence.
  */
 export function reasoningChoice(chat, provider, apiModel, settings) {
   const key = reasoningKey(provider, apiModel);
-  const caps = reasoningFor(provider, apiModel);
+  const caps = reasoningFor(provider, apiModel, settings && settings.reasoningMeta ? { profiles: settings.reasoningProfiles, meta: settings.reasoningMeta } : { profiles: settings && settings.reasoningProfiles });
   const known = new Set(caps.options.map((o) => o.id));
   const saved = chat && chat.reasoning && chat.reasoning.key === key ? chat.reasoning.id : null;
+  const dflt = settings && settings.reasoningDefaultByRoute ? settings.reasoningDefaultByRoute[key] : null;
   const pref = settings && settings.reasoningByModel ? settings.reasoningByModel[key] : null;
-  let id = saved || pref || 'auto';
-  if (!known.has(id)) id = 'auto';
-  return { key, id, caps, payload: payloadFor(caps, id) };
+  let id = saved || dflt || pref || 'auto';
+  let stale = null;
+  if (!known.has(id)) { stale = id; id = 'auto'; }
+  return { key, id, caps, payload: payloadFor(caps, id), stale };
 }
 
+/** The auto choice id, exported so callers do not hard-code it. */
+export const AUTO_CHOICE = 'auto';
+
 /** Old chats stored a bare level in chat.think; translate it once, without inventing support. */
-export function migrateThink(chat, provider, apiModel) {
+export function migrateThink(chat, provider, apiModel, settings) {
   if (!chat || chat.reasoning) return chat;
-  const caps = reasoningFor(provider, apiModel);
+  const caps = reasoningFor(provider, apiModel, settings && settings.reasoningProfiles ? { profiles: settings.reasoningProfiles, meta: settings.reasoningMeta } : {});
   const known = new Set(caps.options.map((o) => o.id));
   const legacy = String(chat.think || 'off');
   const id = legacy === 'off' ? 'auto' : legacy;
@@ -568,12 +575,19 @@ export async function runTurn(ctx) {
       }
     }
     let built = await buildContext(chat, rt, folder, settings, memory, scale);
-    const asst = { chatId: chat.id, role: 'assistant', text: '', thought: '', thinkMs: 0, calls: [], model: rt.model.id, status: 'streaming', tin: 0, tout: 0, at: Date.now(),
+    const asst = { chatId: chat.id, role: 'assistant', text: '', thought: '', thoughtKind: '', thinkMs: 0, calls: [], model: rt.model.id, status: 'streaming', tin: 0, tout: 0, at: Date.now(),
       reasoningChoice: reason.id, reasoningKey: reason.key };
+    asst.request = {
+      connection: rt.provider.name || rt.provider.id || '', endpoint: '', protocol: reason.caps.route.protocol,
+      model: rt.apiModel, selected: '', requested: '', applied: 'unknown', display: reason.caps.display, source: reason.caps.source,
+      requestId: '', cost: null,
+    };
     asst.id = await db.put('messages', asst);
     ui.onAssistant(asst);
 
     let thinkStart = 0;
+    const startedAt = Date.now();
+    let ttfb = 0;
     let usage = null;
     let failed = null;
     let lastSave = 0;
@@ -582,13 +596,15 @@ export async function runTurn(ctx) {
       try {
         for await (const ev of stream({
           provider: rt.provider, apiKey: rt.apiKey, apiModel: rt.apiModel, system: built.system, messages: built.messages,
-          tools: toolsRun, maxTokens, think, reasoning: reason.caps && reason.caps.supported ? (reason.payload || {}) : undefined, signal,
+          tools: toolsRun, maxTokens, think, reasoning: reason.payload || {}, selectedId: reason.id, signal,
         })) {
           if (ev.t === 'thought') {
             if (!thinkStart) thinkStart = Date.now();
             asst.thought += ev.text;
+            if (ev.kind && ev.kind !== asst.thoughtKind) asst.thoughtKind = asst.thoughtKind === 'text' ? 'text' : ev.kind;
             ui.onDelta(asst);
           } else if (ev.t === 'delta') {
+            if (!ttfb) ttfb = Date.now() - startedAt;
             if (thinkStart && !asst.thinkMs) asst.thinkMs = Date.now() - thinkStart;
             asst.text += ev.text;
             ui.onDelta(asst);
@@ -599,12 +615,22 @@ export async function runTurn(ctx) {
             asst.raw = ev.blocks;
           } else if (ev.t === 'reasoning') {
             asst.reasoning = ev.text;
+          } else if (ev.t === 'sent') {
+            asst.request.endpoint = ev.endpoint || '';
+            asst.request.protocol = ev.protocol || asst.request.protocol;
+            asst.request.selected = ev.selected || reason.id;
+            asst.request.requested = fieldsText(ev.fields);
+            asst.request.requestId = ev.requestId || '';
           } else if (ev.t === 'stop') {
             if (ev.reason === 'length') asst.cut = true;
           } else if (ev.t === 'usage') {
             usage = ev;
+            if (ev.requestId) asst.request.requestId = ev.requestId;
+            if (ev.model && ev.model !== asst.request.model) asst.request.modelReturned = ev.model;
+            if (ev.cost != null) asst.request.cost = ev.cost;
+            asst.request.reasoningTokens = ev.reasoning || 0;
           } else if (ev.t === 'restart') {
-            asst.text = ''; asst.thought = ''; asst.calls = []; asst.cut = false; delete asst.raw; delete asst.reasoning; thinkStart = 0; usage = null;
+            asst.text = ''; asst.thought = ''; asst.thoughtKind = ''; asst.calls = []; asst.cut = false; delete asst.raw; delete asst.reasoning; thinkStart = 0; usage = null;
             ui.onDelta(asst);
           } else if (ev.t === 'notice') {
             ui.onNotice(ev.text);
@@ -624,14 +650,42 @@ export async function runTurn(ctx) {
     }
     if (thinkStart && !asst.thinkMs) asst.thinkMs = Date.now() - thinkStart;
 
+    // What the provider actually gave back, recorded next to what was asked for. "Accepted" means
+    // the request went through; "reported" means the response itself confirmed an effort level.
+    const req = asst.request;
+    if (req.requested && req.requested !== 'No explicit effort') req.applied = 'accepted';
+    if (asst.thought && asst.thoughtKind === 'summary') req.display = 'summary';
+    else if (asst.thought) req.display = 'text';
+    else if (req.reasoningTokens) req.display = 'usage';
+    else if (failed) req.display = 'unknown';
+    else if (reason.caps.display === 'unknown') req.display = 'none';
+
     if (failed) {
       asst.status = 'error';
-      asst.text += (asst.text ? '\n\n' : '') + '[Error: ' + (failed.message || 'Request failed') + ']';
+      const kind = errorKind(failed);
+      asst.error = { kind, status: failed.status || 0, message: String(failed.message || 'Request failed').slice(0, 300) };
+      if (kind === 'reasoning-rejected') {
+        asst.rejected = { field: failed.field || '', value: failed.value || '', status: failed.status || 0, detail: failed.detail || '' };
+        asst.text += (asst.text ? '\n\n' : '') + failed.message + ' ' + (failed.detail ? '(' + failed.detail + ') ' : '') + 'Open Thinking to change the level, refresh what the provider supports, or retry with Auto.';
+        req.applied = 'rejected';
+        // A refused effort means the saved capability data is wrong for this route: drop it so the
+        // next turn asks the provider again instead of resending a value it just rejected.
+        if (settings && settings.reasoningMeta && settings.reasoningMeta[reason.key]) {
+          const meta = { ...settings.reasoningMeta };
+          delete meta[reason.key];
+          settings.reasoningMeta = meta;
+          saveSettings({ reasoningMeta: meta }).catch(() => {});
+        }
+      } else {
+        asst.text += (asst.text ? '\n\n' : '') + '[Error: ' + (failed.message || 'Request failed') + ']';
+      }
       asst.calls = [];
     } else {
       asst.status = 'done';
       if (signal.aborted && !asst.text && !asst.calls.length) asst.text = '[Stopped]';
     }
+    asst.request.dur = Date.now() - startedAt;
+    if (ttfb) asst.request.ttfb = ttfb;
     if (usage) { asst.tin = usage.in; asst.tout = usage.out; await recordUsage('chat', rt, usage); }
     await db.put('messages', asst);
     ui.onAssistant(asst);

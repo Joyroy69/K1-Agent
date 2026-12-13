@@ -16,10 +16,50 @@
 //   { role:'assistant', text, calls?:[{id,name,args}], raw?:[...], reasoning? }
 //   { role:'tool', callId, name, content }
 import { httpStream } from './native.js';
+import { serializeReasoning, protocolOf, PROTO, fieldsText } from './capabilities.js';
 
 const THINK_MODE = new Map(); // model id -> 'adaptive' | 'budget' | 'off', learned in this session
 const BUDGET = { low: 2048, medium: 6000, high: 16000 };
 const EFFORT = { low: 'low', medium: 'medium', high: 'high' };
+
+/**
+ * A rejection of the reasoning fields specifically, kept apart from auth, rate limit and network
+ * errors so the UI can offer Change / Refresh / Retry with Auto. Never retried automatically: a
+ * second billable attempt that silently drops the user's choice is exactly what must not happen.
+ */
+function reasoningRejected(status, text, field, value) {
+  const err = new Error('The provider rejected ' + (field || 'the reasoning setting') + (value ? ' "' + value + '"' : '') + ' for this model.');
+  err.status = status;
+  err.kind = 'reasoning-rejected';
+  err.field = field || '';
+  err.value = value == null ? '' : String(value);
+  err.detail = String(text || '').slice(0, 300);
+  return err;
+}
+
+const looksLikeReasoningRejection = (text) => /reasoning|effort|thinking|budget|include_reasoning/i.test(String(text || ''));
+
+/**
+ * The kind of failure, so the UI can say what to do instead of showing one generic error. Kept in
+ * one place because every adapter raises the same shapes: a status from the provider, a network
+ * failure from the transport, or a build whose native plugin never reached the bridge.
+ */
+export function errorKind(e) {
+  if (!e) return 'unknown';
+  if (e.kind) return e.kind;
+  const m = String(e.message || e || '');
+  if (/plugin is not implemented|not running in the android app/i.test(m)) return 'native-plugin';
+  if (/abort/i.test(String(e.name || ''))) return 'cancelled';
+  const s = Number(e.status || 0);
+  if (s === 401 || s === 403) return 'auth';
+  if (s === 429) return 'rate-limit';
+  if (s === 402 || /insufficient|quota|credit|billing/i.test(m)) return 'quota';
+  if (s === 404) return 'not-found';
+  if (s >= 500) return 'server';
+  if (s) return 'request';
+  if (/network|offline|failed to fetch|connect|dns|timed? ?out|socket/i.test(m)) return 'network';
+  return 'unknown';
+}
 
 async function* sseEvents(body) {
   let buf = '';
@@ -117,14 +157,48 @@ export function tokenCap(text, current) {
   return n >= 256 && n < current ? n : 0;
 }
 
+/** Header lookup that does not care how the transport cased the names. */
+function header(headers, name) {
+  if (!headers) return '';
+  const want = name.toLowerCase();
+  for (const k of Object.keys(headers)) if (k.toLowerCase() === want) return String(headers[k] || '');
+  return '';
+}
+
+/** The provider's own id for this request, when it returns one. Never invented. */
+function requestIdOf(headers, body) {
+  return header(headers, 'x-request-id') || header(headers, 'request-id') || header(headers, 'x-amzn-requestid')
+    || (body && typeof body.id === 'string' ? body.id : '') || '';
+}
+
+/** Usage as the provider reported it, with the subset fields kept separate so nothing is counted twice. */
+function usageOf(u) {
+  if (!u || typeof u !== 'object') return null;
+  const out = { in: Number(u.prompt_tokens || u.input_tokens || 0), out: Number(u.completion_tokens || u.output_tokens || 0), cached: 0, reasoning: 0, cost: null, currency: 'USD' };
+  const cached = (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || u.cache_read_input_tokens || 0;
+  if (cached) out.cached = Number(cached);
+  const rt = (u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens) || (u.output_tokens_details && u.output_tokens_details.reasoning_tokens) || 0;
+  if (rt) out.reasoning = Number(rt);
+  if (u.cost_usd != null && isFinite(Number(u.cost_usd))) out.cost = Number(u.cost_usd);
+  return out;
+}
+
 async function* openaiStream(o) {
   const { provider, apiKey, apiModel, system, messages, tools, think, reasoning: reasonOpt, signal } = o;
+  if (protocolOf(provider) === PROTO.RESPONSES) { yield* responsesStream(o); return; }
   let maxTokens = o.maxTokens;
   const base = trimBase(provider.baseUrl);
   const isOpenAI = /api\.openai\.com/.test(base);
   const passReasoning = /deepseek/i.test(base) || provider.passReasoning === true;
-  const flags = { usage: true, effort: (reasonOpt === undefined ? (EFFORT[think] || '') : ((reasonOpt && reasonOpt.effort) || '')), maxParam: isOpenAI ? 'max_completion_tokens' : 'max_tokens' };
+  // An explicit capability payload wins. Without one the legacy level maps, so a V1 chat that
+  // stored High keeps sending high until it is migrated.
+  const payload = reasonOpt === undefined ? (EFFORT[think] ? { effort: EFFORT[think] } : null) : (reasonOpt || null);
+  const fields = serializeReasoning(PROTO.CHAT, payload);
+  const explicit = reasonOpt !== undefined;
+  const flags = { usage: true, effort: (fields && fields.reasoning_effort) || '', maxParam: isOpenAI ? 'max_completion_tokens' : 'max_tokens' };
   const msgs = openaiMessages(system, messages, passReasoning);
+  const url = base + '/chat/completions';
+  const selected = o.selectedId || '';
 
   let res = null;
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -134,7 +208,7 @@ async function* openaiStream(o) {
     if (flags.effort) body.reasoning_effort = flags.effort;
     if (tools && tools.length) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
     res = await httpStream({
-      url: base + '/chat/completions', method: 'POST', signal,
+      url, method: 'POST', signal,
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify(body),
     });
@@ -142,27 +216,37 @@ async function* openaiStream(o) {
     const text = await readAll(res.body);
     if (res.status !== 400 && res.status !== 422) throw httpError(res.status, text, provider);
     if (flags.usage && /stream_options|include_usage/i.test(text)) { flags.usage = false; continue; }
-    if (flags.effort && /reasoning|effort|thinking/i.test(text)) { flags.effort = ''; yield { t: 'notice', text: 'This model does not support thinking. Answering without it.' }; continue; }
+    // A chosen effort the provider refuses is shown, not retried: retrying without it would send a
+    // different request than the user chose, and could bill for it.
+    if (flags.effort && looksLikeReasoningRejection(text)) {
+      if (explicit) throw reasoningRejected(res.status, text, 'reasoning_effort', flags.effort);
+      flags.effort = ''; yield { t: 'notice', text: 'This model does not support thinking. Answering without it.' }; continue;
+    }
     if (flags.maxParam === 'max_tokens' && /max_completion_tokens/i.test(text)) { flags.maxParam = 'max_completion_tokens'; continue; }
     if (flags.maxParam === 'max_completion_tokens' && /max_tokens/i.test(text) && !/max_completion_tokens/i.test(text)) { flags.maxParam = 'max_tokens'; continue; }
     { const cap = maxTokens ? tokenCap(text, maxTokens) : 0; if (cap) { maxTokens = cap; yield { t: 'notice', text: 'This model allows replies up to ' + cap + ' tokens. Using that.' }; continue; } }
     throw httpError(res.status, text, provider);
   }
 
+  yield { t: 'sent', endpoint: url, protocol: PROTO.CHAT, model: apiModel, selected, fields, requestId: requestIdOf(res.headers) };
+
   const calls = [];
   let reasoning = '';
   for await (const data of sseEvents(res.body)) {
-    const payload = data.trim();
-    if (!payload) continue;
-    if (payload === '[DONE]') break;
+    const payloadLine = data.trim();
+    if (!payloadLine) continue;
+    if (payloadLine === '[DONE]') break;
     let j;
-    try { j = JSON.parse(payload); } catch (e) { continue; }
+    try { j = JSON.parse(payloadLine); } catch (e) { continue; }
     if (j.error) throw new Error(typeof j.error === 'string' ? j.error : j.error.message || 'Provider error');
     const ch = j.choices && j.choices[0];
     const d = ch && ch.delta;
     if (d) {
+      // Reasoning text is only read from the documented display fields for an OpenAI-compatible
+      // route; anything else would be guessing at a private field.
       const rs = d.reasoning_content || d.reasoning;
-      if (typeof rs === 'string' && rs) { reasoning += rs; yield { t: 'thought', text: rs }; }
+      if (typeof rs === 'string' && rs) { reasoning += rs; yield { t: 'thought', text: rs, kind: 'text' }; }
+      else if (rs && typeof rs === 'object' && typeof rs.summary === 'string' && rs.summary) { yield { t: 'thought', text: rs.summary, kind: 'summary' }; }
       if (typeof d.content === 'string' && d.content) yield { t: 'delta', text: d.content };
       if (Array.isArray(d.tool_calls)) {
         d.tool_calls.forEach((tc) => {
@@ -178,8 +262,9 @@ async function* openaiStream(o) {
     }
     if (ch && ch.finish_reason === 'length') yield { t: 'stop', reason: 'length' };
     if (j.usage) {
-      const cached = j.usage.prompt_tokens_details && j.usage.prompt_tokens_details.cached_tokens;
-      yield { t: 'usage', in: j.usage.prompt_tokens || 0, out: j.usage.completion_tokens || 0, cached: cached || 0 };
+      const u = usageOf(j.usage) || { in: 0, out: 0, cached: 0 };
+      u.requestId = j.id || '';
+      yield { t: 'usage', ...u };
     }
   }
   for (const c of calls) {
@@ -190,6 +275,102 @@ async function* openaiStream(o) {
     yield { t: 'call', id: c.id || 'call_' + Math.random().toString(36).slice(2, 10), name: c.name, args, bad };
   }
   if (reasoning && calls.length) yield { t: 'reasoning', text: reasoning };
+}
+
+/**
+ * OpenAI Responses API (/v1/responses). Only the documented event names are decoded; a reasoning
+ * summary is labelled as a summary, and encrypted/opaque reasoning items are carried back to the
+ * same provider untouched for tool loops but never shown, logged or exported.
+ */
+async function* responsesStream(o) {
+  const { provider, apiKey, apiModel, system, messages, tools, think, reasoning: reasonOpt, signal } = o;
+  const base = trimBase(provider.baseUrl);
+  const payload = reasonOpt === undefined ? (EFFORT[think] ? { effort: EFFORT[think] } : null) : (reasonOpt || null);
+  const fields = serializeReasoning(PROTO.RESPONSES, payload);
+  const explicit = reasonOpt !== undefined;
+  const url = base + '/responses';
+  const selected = o.selectedId || '';
+
+  const input = [];
+  messages.forEach((m) => {
+    if (m.role === 'user') {
+      if (m.images && m.images.length) {
+        const parts = [];
+        if (m.text) parts.push({ type: 'input_text', text: m.text });
+        m.images.forEach((im) => parts.push({ type: 'input_image', image_url: 'data:' + im.mime + ';base64,' + im.data }));
+        input.push({ role: 'user', content: parts });
+      } else input.push({ role: 'user', content: [{ type: 'input_text', text: m.text || ' ' }] });
+    } else if (m.role === 'assistant') {
+      if (m.text) input.push({ role: 'assistant', content: [{ type: 'output_text', text: m.text }] });
+      (m.calls || []).forEach((c) => input.push({ type: 'function_call', call_id: c.id, name: c.name, arguments: JSON.stringify(c.args || {}) }));
+    } else if (m.role === 'tool') {
+      input.push({ type: 'function_call_output', call_id: m.callId, output: m.content || ' ' });
+    }
+  });
+
+  const body = { model: apiModel, input, stream: true };
+  if (system) body.instructions = system;
+  if (o.maxTokens) body.max_output_tokens = o.maxTokens;
+  if (tools && tools.length) body.tools = tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters }));
+  if (fields && fields.reasoning) body.reasoning = fields.reasoning;
+
+  const res = await httpStream({
+    url, method: 'POST', signal,
+    headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(body),
+  });
+  if (res.status >= 400) {
+    const text = await readAll(res.body);
+    if (fields && looksLikeReasoningRejection(text)) {
+      if (explicit) throw reasoningRejected(res.status, text, 'reasoning.effort', fields.reasoning && fields.reasoning.effort);
+    }
+    throw httpError(res.status, text, provider);
+  }
+
+  yield { t: 'sent', endpoint: url, protocol: PROTO.RESPONSES, model: apiModel, selected, fields, requestId: requestIdOf(res.headers) };
+
+  const calls = new Map();
+  let summary = '';
+  const opaque = [];
+  for await (const data of sseEvents(res.body)) {
+    const line = data.trim();
+    if (!line || line === '[DONE]') continue;
+    let j;
+    try { j = JSON.parse(line); } catch (e) { continue; }
+    if (j.type === 'error') throw new Error((j.error && j.error.message) || 'Provider error');
+    const type = String(j.type || '');
+    if (type === 'response.output_text.delta' && typeof j.delta === 'string' && j.delta) yield { t: 'delta', text: j.delta };
+    else if (type === 'response.reasoning_summary_text.delta' && j.delta) { summary += j.delta; yield { t: 'thought', text: j.delta, kind: 'summary' }; }
+    else if (type === 'response.reasoning_text.delta' && j.delta) yield { t: 'thought', text: j.delta, kind: 'text' };
+    else if (type === 'response.output_item.added' && j.item && j.item.type === 'function_call') {
+      calls.set(j.item.id || j.item.call_id || String(calls.size), { id: j.item.call_id || '', name: j.item.name || '', args: '' });
+    } else if (type === 'response.function_call_arguments.delta' && j.delta) {
+      const cur = calls.get(j.item_id) || { id: j.item_id || '', name: '', args: '' };
+      cur.args += j.delta; calls.set(j.item_id, cur);
+    } else if (type === 'response.output_item.done' && j.item) {
+      const it = j.item;
+      if (it.type === 'reasoning' && it.encrypted_content) opaque.push({ type: 'reasoning', encrypted_content: it.encrypted_content, id: it.id });
+      if (it.type === 'function_call') {
+        const cur = calls.get(it.id) || { id: it.call_id || '', name: it.name || '', args: '' };
+        cur.id = it.call_id || cur.id; cur.name = it.name || cur.name;
+        if (it.arguments) cur.args = it.arguments;
+        calls.set(it.id, cur);
+      }
+    } else if (type === 'response.completed' && j.response) {
+      const u = usageOf(j.response.usage) || { in: 0, out: 0, cached: 0 };
+      u.requestId = j.response.id || '';
+      if (j.response.model) u.model = j.response.model;
+      yield { t: 'usage', ...u };
+    }
+  }
+  for (const c of calls.values()) {
+    let args = {};
+    let bad = false;
+    try { args = c.args ? JSON.parse(c.args) : {}; } catch (e) { bad = true; }
+    yield { t: 'call', id: c.id || 'call_' + Math.random().toString(36).slice(2, 10), name: c.name, args, bad };
+  }
+  if (opaque.length) yield { t: 'raw', blocks: opaque };
+  if (summary && calls.size) yield { t: 'reasoning', text: summary };
 }
 
 // ------------------------------------------------------------------ Anthropic
@@ -234,21 +415,23 @@ async function* anthropicStream(o) {
   const { provider, apiKey, apiModel, system, messages, tools, think, reasoning: reasonOpt, signal } = o;
   let maxTokens = o.maxTokens;
   const base = trimBase(provider.baseUrl);
-  // Newer Claude models accept only adaptive thinking; older ones only a token budget. Try adaptive first, then the budget, then none.
-  // `reasoning` comes from the capability table: it is exact for this model, so it wins over the legacy level.
-  // `reasoning` undefined = no capability data for this model, so the legacy level applies.
-  // An object (even empty) is the exact payload: it must win, so nothing is inferred.
+  // `reasoning` comes from the capability record: it is exact for this route, so it wins over the
+  // legacy level and a rejection is reported, never silently downgraded. `reasoning` undefined means
+  // no capability data, so the legacy level applies and may still learn the model's shape.
   const rp = reasonOpt === undefined ? null : reasonOpt;
+  const explicit = reasonOpt !== undefined;
+  const chosen = explicit ? serializeReasoning(PROTO.MESSAGES, rp) : null;
   let budget = 0;
   let mode = 'off';
-  if (rp) {
-    budget = rp.budget || 0;
-    mode = rp.mode === 'adaptive' ? 'adaptive' : rp.mode === 'off' ? 'off' : budget ? 'budget' : 'off';
+  if (explicit) {
+    if (chosen && chosen.thinking && chosen.thinking.type === 'adaptive') mode = 'adaptive';
+    else if (chosen && chosen.thinking && chosen.thinking.budget_tokens) { mode = 'budget'; budget = chosen.thinking.budget_tokens; }
+    else mode = 'off';
   } else if (BUDGET[think]) {
     budget = BUDGET[think];
     mode = THINK_MODE.get(apiModel) || 'adaptive';
   }
-let thinkOn = mode !== 'off';
+  let thinkOn = mode !== 'off';
 
   let res = null;
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -270,7 +453,8 @@ let thinkOn = mode !== 'off';
     }
     if (mode === 'adaptive') {
       body.thinking = { type: 'adaptive' };
-      if (EFFORT[think]) body.output_config = { effort: EFFORT[think] };
+      if (chosen && chosen.output_config) body.output_config = chosen.output_config;
+      else if (EFFORT[think]) body.output_config = { effort: EFFORT[think] };
     } else if (mode === 'budget') {
       body.thinking = { type: 'enabled', budget_tokens: budget };
       body.max_tokens = Math.max(body.max_tokens, budget + 2048);
@@ -282,8 +466,11 @@ let thinkOn = mode !== 'off';
     });
     if (res.status < 400) { if (budget || rp) THINK_MODE.set(apiModel, mode); break; }
     const text = await readAll(res.body);
-    if (mode === 'adaptive' && !rp && (res.status === 400 || res.status === 422) && /thinking|adaptive|effort|output_config/i.test(text)) { mode = 'budget'; continue; } // an older model: use a token budget // an older model: use a token budget
-    if (thinkOn && (res.status === 400 || res.status === 422) && /thinking|budget/i.test(text)) {
+    if (explicit && mode !== 'off' && (res.status === 400 || res.status === 422) && looksLikeReasoningRejection(text)) {
+      throw reasoningRejected(res.status, text, chosen && chosen.thinking && chosen.thinking.budget_tokens ? 'thinking.budget_tokens' : 'thinking', budget || 'adaptive');
+    }
+    if (mode === 'adaptive' && !rp && (res.status === 400 || res.status === 422) && /thinking|adaptive|effort|output_config/i.test(text)) { mode = 'budget'; continue; }
+    if (thinkOn && !explicit && (res.status === 400 || res.status === 422) && /thinking|budget/i.test(text)) {
       thinkOn = false; mode = 'off'; THINK_MODE.set(apiModel, 'off');
       yield { t: 'notice', text: 'This model does not support thinking. Answering without it.' };
       continue;
@@ -291,6 +478,9 @@ let thinkOn = mode !== 'off';
     if (res.status === 400 || res.status === 422) { const cap = tokenCap(text, maxTokens || 8192); if (cap) { maxTokens = cap; yield { t: 'notice', text: 'This model allows replies up to ' + cap + ' tokens. Using that.' }; continue; } }
     throw httpError(res.status, text, provider);
   }
+
+  const sentFields = chosen || (mode === 'adaptive' ? { thinking: { type: 'adaptive' } } : mode === 'budget' ? { thinking: { type: 'enabled', budget_tokens: budget } } : null);
+  yield { t: 'sent', endpoint: base + '/v1/messages', protocol: PROTO.MESSAGES, model: apiModel, selected: o.selectedId || '', fields: sentFields, requestId: '' };
 
   let tin = 0; let tout = 0; let cached = 0;
   const blocks = [];
@@ -309,7 +499,7 @@ let thinkOn = mode !== 'off';
       const b = blocks[j.index];
       const d = j.delta || {};
       if (d.type === 'text_delta' && d.text) { if (b) b.text += d.text; yield { t: 'delta', text: d.text }; }
-      else if (d.type === 'thinking_delta' && d.thinking) { if (b) b.thinking += d.thinking; yield { t: 'thought', text: d.thinking }; }
+      else if (d.type === 'thinking_delta' && d.thinking) { if (b) b.thinking += d.thinking; yield { t: 'thought', text: d.thinking, kind: 'text' }; }
       else if (d.type === 'signature_delta' && b) b.signature += d.signature || '';
       else if (d.type === 'input_json_delta' && b) b.json += d.partial_json || '';
     } else if (j.type === 'message_delta' && j.usage) {
@@ -354,7 +544,7 @@ function pause(ms, signal) {
  * tells the caller to discard the partial reply, so the work continues instead of failing.
  */
 export async function* stream(opts) {
-  const run = () => (opts.provider.type === 'anthropic' ? anthropicStream(opts) : openaiStream(opts));
+  const run = () => (protocolOf(opts.provider) === PROTO.MESSAGES ? anthropicStream(opts) : openaiStream(opts));
   let busy = 0; let waited = 0; let drops = 0;
   for (;;) {
     let started = false;
@@ -428,6 +618,8 @@ export const PRESETS = [
   { key: 'gemini', name: 'Gemini', type: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', hint: 'AIza...', models: ['gemini-2.5-pro', 'gemini-2.5-flash'] },
   { key: 'deepseek', name: 'DeepSeek', type: 'openai', baseUrl: 'https://api.deepseek.com', hint: 'sk-...', models: ['deepseek-chat', 'deepseek-reasoner'] },
   { key: 'xai', name: 'xAI', type: 'openai', baseUrl: 'https://api.x.ai/v1', hint: 'xai-...', models: ['grok-4'] },
+  { key: 'martllm', name: 'MartLLM', type: 'openai', baseUrl: 'https://api.martllm.com/v1', hint: 'ull_...', models: ['deepseek/deepseek-v4.1-flash'] },
+  { key: 'experientiallabs', name: 'ExperientialLabs', type: 'openai', baseUrl: 'https://api.experientiallabs.ai/v1', hint: 'API key', models: ['gpt-6.3-astra:free'] },
   { key: 'custom', name: 'Custom', type: 'openai', baseUrl: '', hint: 'API key', models: [] },
 ];
 /** One-tap fills for the Custom provider (any OpenAI-compatible service). */
@@ -437,4 +629,34 @@ export const QUICK_FILL = [
   { name: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', hint: 'API key' },
   { name: 'Together', baseUrl: 'https://api.together.xyz/v1', hint: 'API key' },
   { name: 'Ollama (local)', baseUrl: 'http://127.0.0.1:11434/v1', hint: 'any text' },
+  { name: 'vLLM or LM Studio (local)', baseUrl: 'http://127.0.0.1:8000/v1', hint: 'any text' },
 ];
+const META_FIELDS = ['supports_reasoning', 'supported_parameters', 'supports_tools', 'supports_vision', 'context_length', 'max_output_tokens', 'endpoints', 'architecture', 'input_modalities', 'output_modalities', 'display_name', 'owned_by', 'type', 'id'];
+/**
+ * Read one model's live record from a gateway that publishes it (GET <base>/models/<id>).
+ * Only the fields listed in META_FIELDS are kept, and only as data: a string in the record is never
+ * executed, never followed as a URL and never merged into a prompt.
+ */
+export async function fetchModelMeta(provider, apiKey, apiModel, opts) {
+  const base = trimBase(provider.baseUrl);
+  const model = String(apiModel || '');
+  if (!base || !model) return null;
+  const url = base + '/models/' + model.split('/').map(encodeURIComponent).join('/');
+  let res;
+  try {
+    res = await httpStream({ url, method: 'GET', headers: { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' }, signal: opts && opts.signal });
+  } catch (e) { return null; }
+  const text = await readAll(res.body);
+  if (res.status >= 400) {
+    const err = new Error(res.status === 401 || res.status === 403 ? 'The provider rejected the key while reading model information.' : 'The provider did not return model information (' + res.status + ').');
+    err.status = res.status;
+    throw err;
+  }
+  let j;
+  try { j = JSON.parse(text); } catch (e) { return null; }
+  const rec = j && j.data && !j.supports_reasoning ? j.data : j;
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
+  const record = {};
+  META_FIELDS.forEach((k) => { const v = rec[k]; if (v !== undefined && (typeof v !== 'object' || Array.isArray(v))) record[k] = v; });
+  return { record, at: Date.now(), source: url };
+}

@@ -8,21 +8,43 @@ const cap = typeof window !== 'undefined' ? window.Capacitor : null;
 export const isNative = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
 const plugin = isNative ? cap.registerPlugin('K1Native') : null;
 
+/** Capacitor's "plugin is not implemented" only means the plugin never reached the bridge, which is a
+ *  build problem, not a network one. Say so, so it is not mistaken for a provider or key error. */
+export function bridgeMsg(e) {
+  const m = String((e && e.message) || e || '');
+  if (/plugin is not implemented/i.test(m)) {
+    return 'This build cannot reach its Android bridge ("K1Native" is not registered), so provider requests, files and speech cannot run. Open Settings > About > Diagnostics.';
+  }
+  return m;
+}
+
+/** Asks the native side a harmless question. The JS proxy exists even when nothing is registered, so
+ *  this round trip - not the proxy - is the real availability check. */
+export async function bridgeStatus() {
+  const out = { native: isNative, capacitor: (cap && cap.version) || '', ok: false, package: '', version: '', sdk: 0, git: false, remote: false, tts: false, error: '' };
+  if (!plugin) { out.error = 'Not running in the Android app'; return out; }
+  try {
+    const r = await plugin.ping({});
+    Object.assign(out, { ok: !!(r && r.ok), package: r.package || '', version: r.version || '', sdk: r.sdk || 0, git: !!r.git, remote: !!r.remote, tts: !!r.tts });
+  } catch (e) { out.error = bridgeMsg(e); }
+  return out;
+}
+
 // ---------------------------------------------------------------- secure storage
 /** Keys the phone stored but could not decrypt (so they are missing for a different reason than never saved). */
 const unreadable = new Set();
 export const secure = {
   wasUnreadable(key) { return unreadable.has(key); },
   async get(key) {
-    if (plugin) { const r = await plugin.secureGet({ key }); if (r && r.unreadable) unreadable.add(key); else unreadable.delete(key); return r && r.value != null ? r.value : null; }
+    if (plugin) { let r; try { r = await plugin.secureGet({ key }); } catch (e) { throw new Error(bridgeMsg(e)); } if (r && r.unreadable) unreadable.add(key); else unreadable.delete(key); return r && r.value != null ? r.value : null; }
     try { const v = localStorage.getItem('sec:' + key); return v === null ? null : v; } catch (e) { return null; }
   },
   async set(key, value) {
-    if (plugin) { await plugin.secureSet({ key, value }); return; }
+    if (plugin) { try { await plugin.secureSet({ key, value }); } catch (e) { throw new Error(bridgeMsg(e)); } return; }
     try { localStorage.setItem('sec:' + key, value); } catch (e) { /* ignore */ }
   },
   async remove(key) {
-    if (plugin) { await plugin.secureRemove({ key }); return; }
+    if (plugin) { try { await plugin.secureRemove({ key }); } catch (e) { throw new Error(bridgeMsg(e)); } return; }
     try { localStorage.removeItem('sec:' + key); } catch (e) { /* ignore */ }
   },
 };
@@ -104,7 +126,7 @@ export async function httpRaw({ url, method = 'POST', headers = {}, body = null,
 
   const req = { id, url, method, headers, noRedirect: !!noRedirect };
   if (body instanceof Uint8Array) req.bodyB64 = bytesToB64(body); else if (body != null) req.body = body;
-  try { await plugin.httpStart(req); } catch (e) { waiters.delete(id); throw new Error(netText(e) || connText(e, url) || (e && e.message) || 'Network error'); }
+  try { await plugin.httpStart(req); } catch (e) { waiters.delete(id); throw new Error(bridgeMsg(e) || netText(e) || connText(e, url) || (e && e.message) || 'Network error'); }
   await headReady;
   if (failure && !status) { waiters.delete(id); throw failure; }
 

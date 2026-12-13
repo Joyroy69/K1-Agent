@@ -5,13 +5,6 @@ All notable changes to K1 are recorded here. The format follows
 [Semantic Versioning](https://semver.org/). Each GitHub Release shows the entry
 for its version.
 
-## [2.0.0-beta]
-A test build for trying V2 while the real app stays installed.
-
-- Installs next to K1 as **K1 Beta** (`com.joyanto.k1agent.beta`) with its own storage, so nothing here touches your real chats, settings or folders, and nothing from the real app is visible in it.
-- Signed with a test key. It is not an update path for the real app, and it never offers the production APK: Settings > About shows **Test build** instead of an update check.
-- Everything in 2.0.0 is included, including Read Aloud and the new answer layout.
-
 ## [2.0.0]
 The V2 release: Read Aloud, readable answers and real model controls. Nothing from V1 is thrown away: your chats, settings, folders, keys, backups and your own system prompt are read exactly as before.
 
@@ -26,13 +19,15 @@ The V2 release: Read Aloud, readable answers and real model controls. Nothing fr
 - Markdown tables render as tables: each header stays on one line, columns line up, empty cells are kept and a wide table scrolls inside its own box instead of pushing the page sideways.
 - Copy as Markdown and Copy as CSV on every table; Copy on every code block copies the exact source.
 - Calmer typography: body text at about 16px with comfortable line height, headings close to body size, modest paragraph spacing and long words that wrap.
-- Every answer keeps its actions (copy, retry, read aloud) plus an overflow menu (Markdown, Share, Report). Completed answers fold their reasoning into one compact line.
+- Every answer keeps its actions (copy, retry, read aloud) plus an overflow menu (Details, Markdown, Share, Report). Completed answers fold their reasoning into one compact line.
 
 ### Thinking, and model controls that tell the truth
 - Reasoning effort and thinking visibility are separate settings; neither touches your own system prompt.
-- The lightbulb now opens a scrollable sheet showing the model, the current choice, what it applies to, and a one-line explanation per level. The bulb label updates as soon as you pick.
+- The lightbulb opens a scrollable sheet showing the model, the current choice, what it applies to, and a one-line explanation per level. The bulb label updates as soon as you pick.
 - Only options the provider actually supports are offered, per provider, endpoint and exact model: Auto, Minimal, Low, Medium, High, XHigh/Max, Adaptive or a numeric budget. Models with no verified data stay on provider-managed behaviour with a plain explanation, and models that always reason say so instead of offering a fake Off.
-- The choice is sent in the real request body, saved per chat and per model, restored when you switch back, and recorded on each answer. A change made while an answer is streaming applies to the next message.
+- The choice is sent in the real request body, saved per chat and per model, restored when you switch back, and recorded on each answer. A change made while an answer is streaming applies to the next message, and the chip says so while it runs.
+- **Answer > Details** shows what that reply was actually sent with: the level selected, the fields written into the request, the protocol, the endpoint, the model asked for and the model that answered, timings, tokens and the request id. A 200 response is not presented as proof that the effort was applied.
+- A failure now says what went wrong and what to do: a refused thinking level, a refused key, a rate limit, no credit, a wrong model or endpoint, a provider fault, no connection, or a build that cannot reach Android. A refused level is never retried silently with the field dropped, and the stale capability data behind it is cleared so the next message asks the provider again.
 
 ### Streaming and scrolling
 - **Settings > Chat > Show text as it arrives**: Instant, Smooth (default) or Readable. Only the screen is paced; the connection is never slowed.
@@ -46,6 +41,30 @@ The V2 release: Read Aloud, readable answers and real model controls. Nothing fr
 ### Update check
 - A check that never answers now gives up after 15 seconds and reports it, instead of leaving the button on "Checking..." for ever.
 - A failed check with nothing saved shows the reason ("No connection", "GitHub answered 503") instead of "Not checked". A saved answer keeps its download link when a later check fails.
+
+### Android
+- The app's entry point is now always the activity that registers the native plugin, and a build fails instead of producing an APK whose launcher cannot reach Android. This is what broke the 2.0.0-beta test build; a regression test now covers it.
+- Settings > About shows an **Android bridge** state and Diagnostics lists what the build can reach, so a build that cannot talk to its native side says so once instead of failing feature by feature.
+- Model servers and git remotes on plain `http` (a laptop on the LAN, a tailnet host) work on Android 9 and newer.
+- Read Aloud can open Android's text-to-speech settings when the voice you want is not installed.
+
+### Nothing is lost from V1
+- Chats, messages, settings, folders, keys, memory notes, backups and the custom system prompt are read from the same storage as before: the IndexedDB database is still `kdex-agent` and the settings keys still start with `kdex-`. Updating in place needs no export, no import and no reinstall.
+
+## [2.0.0-beta.2]
+A second test build, fixing the one that failed on real phones.
+
+- The 2.0.0-beta build could not reach Android at all: model lists, folders, terminal, git, Read Aloud and the file pickers all failed with `"K1Native" plugin is not implemented on android`. The beta stamp renamed the Android package, which moved the app's entry point into a package where the native plugin was never registered. The package no longer changes for a test build, so the plugin is registered again.
+- Settings > About now shows an **Android bridge** state, and Diagnostics reports what the build can reach: the plugin, the git and remote helpers, the WebView and the version. When the bridge is missing, the app says so on startup and points at that screen instead of letting each feature fail on its own.
+- Read Aloud can open Android's own text-to-speech settings, to install a voice or the voice data for the language you want.
+- Nothing else changed: same chats, settings, folders, keys and custom system prompt as 2.0.0.
+
+## [2.0.0-beta]
+A test build for trying V2 while the real app stays installed.
+
+- Installs next to K1 as **K1 Beta** (`com.joyanto.k1agent.beta`) with its own storage, so nothing here touches your real chats, settings or folders, and nothing from the real app is visible in it.
+- Signed with a test key. It is not an update path for the real app, and it never offers the production APK: Settings > About shows **Test build** instead of an update check.
+- Everything in 2.0.0 is included, including Read Aloud and the new answer layout.
 
 ## [1.55.0]
 First release as K1.

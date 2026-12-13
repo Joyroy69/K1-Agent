@@ -129,6 +129,7 @@ def main():
 
     z = zipfile.ZipFile(a.apk)
     names = set(z.namelist())
+    dex = b''.join(z.read(n) for n in names if n.endswith('.dex'))
     elements = manifest_elements(z.read('AndroidManifest.xml'))
     man = next(e for e in elements if e[1] == 'manifest')[2]
 
@@ -155,7 +156,19 @@ def main():
     if a.channel:
         check(bool(got_ch) and got_ch.group(1) == a.channel, 'update channel', got_ch.group(1) if got_ch else '')
 
-    dex = b''.join(z.read(n) for n in names if n.endswith('.dex'))
+    # The launcher activity is what registers the plugin, and Capacitor resolves <activity> against the
+    # Gradle namespace, not the application id. A test build stamped by renaming the namespace shipped a
+    # launcher in a package where nothing called registerPlugin: every native call failed on the device.
+    acts = [e[2].get('name', '') for e in elements if e[1] == 'activity']
+    launch = [x for x in acts if x.endswith('MainActivity')]
+    check(len(launch) == 1, 'one launcher activity', ', '.join(acts) or 'none')
+    launch = launch[0] if launch else ''
+    check(bool(launch) and ('L%s;' % launch.replace('.', '/')).encode() in dex, 'launcher class in dex', launch)
+    pkg = launch.rsplit('.', 1)[0] if '.' in launch else ''
+    check(bool(pkg) and b'L' + pkg.replace('.', '/').encode() + b'/K1NativePlugin;' in dex,
+          'plugin next to launcher', pkg)
+    check(not [x for x in acts if '.beta.' in x], 'no renamed-package activity')
+
     for cls in (a.expect_plugin or ['K1NativePlugin']):
         check(cls.encode() in dex, 'class in dex', cls)
 

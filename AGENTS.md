@@ -31,7 +31,22 @@ Around 50 suites fail on the untouched upstream baseline in this environment
 (they expect `/tmp`-style paths or seeded fixtures), so compare any failure
 against a pristine checkout before blaming a change. Reliable green suites:
 `v100-rebrand.py`, `v138-about.py`, `v1502-update.py`, `v1541-sysprompt.py`,
-`v15220-stop.py`, `theme.py`, `v1540-final.py`.
+`v15220-stop.py`, `theme.py`, `v1540-final.py`, `v2-android.py`, `v2-beta.py`,
+`v2-bridge.py`.
+
+`v2-android.py` generates Android projects from `capacitor.config.json` (production
+and beta) and asserts the packaged launcher activity is the class that registers
+the plugin; it needs Node and a writable temp dir but no SDK. `v2-bridge.py` swaps
+`vendor/capacitor.js` for a stub and checks that Settings > About and the
+Diagnostics sheet report the bridge truthfully, both when the plugin answers and
+when it throws Capacitor's "not implemented" error.
+
+To exercise a real build, the emulator probe used for the 2.0.0-beta.2 fix:
+create an AVD from `system-images;android-33;google_apis;x86_64`, boot it headless,
+`adb install -r` the APK, start the launcher activity, `adb forward tcp:9222
+localabstract:webview_devtools_remote_<pid>`, then talk CDP
+(`Runtime.evaluate` with `awaitPromise`) to `window.Capacitor.Plugins.K1Native.ping()`.
+Playwright's `connect_over_cdp` does not work against an Android WebView.
 
 Two failure shapes are almost always a stale test, not a regression, and both
 reproduce on the untouched 1.55.0 tree:
@@ -69,6 +84,13 @@ custom prompt.
 
 - `www/js/db.js` database name and the `kdex-*` localStorage keys are kept on
   purpose: renaming them would orphan every existing chat and setting.
+- The launcher activity must stay in the package that declares `K1NativePlugin` and
+  call `registerPlugin`: Capacitor resolves `<activity android:name=".MainActivity">`
+  against the Gradle **namespace**, and a plugin is only reachable from the bridge of
+  the activity that registered it. Renaming the namespace to stamp a test build puts
+  the launcher in a package with no plugin, so every native call fails on the device
+  with `"K1Native" plugin is not implemented on android`. `scripts/verify-apk.py`
+  fails a build whose launcher has no plugin beside it.
 - Backups accept both `k1-agent` and `kdex-agent` app tags.
 - `APP_VERSION` in `www/js/config.js` and `version` in `package.json` must match
   the release tag; `versionCode` is derived as `major*1e6 + minor*1e3 + patch`.
@@ -79,21 +101,28 @@ custom prompt.
 
 ## Test builds
 
-The beta identity lives in the branch, not in the workflow: `capacitor.config.json`
-(`com.joyanto.k1agent.beta`, "K1 Beta"), `package.json` (`2.0.0-beta`) and
+The beta identity lives in the branch, not in the workflow: `k1-beta.json`
+(`com.joyanto.k1agent.beta`, "K1 Beta"), `package.json` (`2.0.0-beta.2`) and
 `UPDATE_CHANNEL = 'beta'` in `www/js/config.js`. `release/k1-v2.0.0-beta` is the
 stamped branch; building it with the normal workflow (`workflow_dispatch`,
 `build_type=debug`) gives an APK that installs next to the real app: its own id,
 storage, provider authority and receiver permission, and no production update check.
 
-- `scripts/prepare-beta.mjs` applies that stamp to a checkout, for local builds.
-- `scripts/prepare-android.mjs` takes the application id from `capacitor.config.json`
-  (override with `K1_APP_ID`) and the label from `K1_APP_NAME`, so one workflow builds
-  both identities. Leave both unset for the real app.
+- `capacitor.config.json` is deliberately **not** stamped. It decides the Gradle
+  namespace when `npx cap add android` creates the project, and `2.0.0-beta` stamped it
+  to the beta id, which moved the launcher into `com.joyanto.k1agent.beta` where the
+  plugin is not registered. The beta identity is applied by `k1-beta.json` instead.
+- `scripts/prepare-beta.mjs` applies the same stamp to a checkout, for local builds.
+- `scripts/prepare-android.mjs` takes the application id from `k1-beta.json` when it
+  exists (override with `K1_APP_ID`) and the label from `K1_APP_NAME`, writes
+  fully-qualified component names so the manifest never depends on the namespace, and
+  keeps the production namespace. Leave both unset for the real app.
 - `scripts/verify-apk.py` checks id, version, provider authorities, bundled web assets,
-  plugin classes and the v2 signature block with the standard library only.
-- `tests/v2-beta.py` covers the stamping and the beta About panel; `tests/v2-smoke.py`
-  needs `python -m http.server 4011 --directory www` running.
+  plugin classes, the launcher activity and the v2 signature block with the standard
+  library only.
+- `tests/v2-beta.py` covers the stamping and the beta About panel; `tests/v2-android.py`
+  covers the generated projects; `tests/v2-smoke.py` needs
+  `python -m http.server 4011 --directory www` running.
 
 `.github/workflows/android-beta.yml` is the dedicated beta workflow, but the token
 used in this workspace cannot write `.github/workflows/` (403 on tree creation), so

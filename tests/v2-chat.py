@@ -223,7 +223,7 @@ def main():
         pg.locator('#messages [data-act=more]').click()
         pg.wait_for_timeout(300)
         items = pg.evaluate("[...document.querySelectorAll('#rowMenu button span')].map(x => x.textContent)")
-        ok('overflow menu offers Markdown, Share and Report', items == ['Copy as Markdown', 'Share answer', 'Report this reply'], items)
+        ok('overflow menu offers Details, Markdown, Share and Report', items == ['Details', 'Copy as Markdown', 'Share answer', 'Report this reply'], items)
         pg.keyboard.press('Escape')
         pg.evaluate("document.querySelector('#rowScrim') && document.querySelector('#rowScrim').click()")
         pg.wait_for_timeout(200)
@@ -264,7 +264,7 @@ def main():
         pg.click('#thinkBtn')
         pg.wait_for_timeout(400)
         ok('the thinking sheet is a proper dialog', pg.get_attribute('#sheet', 'role') in ('dialog', 'alertdialog'))
-        ok('unknown models show provider-managed options', pg.locator('.opt').count() == 1 and 'provider-managed' in pg.inner_text('.think-head'))
+        ok('unknown models show a provider-managed row', pg.locator('.opt').count() >= 1 and 'provider managed' in pg.inner_text('.think-head').lower())
         ok('the sheet explains the scope', 'this chat' in pg.inner_text('.th-scope'))
         ok('the sheet has a radiogroup', pg.locator('[role=radiogroup] .opt[role=radio]').count() >= 1)
         box = pg.evaluate("""() => { const s = document.querySelector('#sheet'); const r = s.getBoundingClientRect();

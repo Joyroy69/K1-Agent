@@ -249,7 +249,7 @@ def main():
         ok('a V1 High chat still sends reasoning_effort high', body().get('reasoning_effort') == 'high', body().get('reasoning_effort'))
         migrated = pg.evaluate("""async () => { const D = await import('./js/db.js');
             const c = await D.db.get('chats', 'v1hi'); return c && c.reasoning; }""")
-        ok('the migration is written back to the chat', migrated == {'key': 'po|gpt-5-mini', 'id': 'high'}, migrated)
+        ok('the migration is written back to the chat', migrated == {'key': 'po|https://api.openai.com/v1|chat|gpt-5-mini', 'id': 'high'}, migrated)
 
         open_chat('v1off')
         label = pg.get_attribute('#thinkBtn', 'aria-label') or ''
