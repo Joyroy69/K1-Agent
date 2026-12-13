@@ -1,0 +1,156 @@
+name: Build K1 Beta APK
+
+# A test build that installs next to the real app: its own application id, its own launcher name and
+# its own version, signed with the runner's debug key. It never publishes a release and never touches
+# main, so it can be built from any branch at any time.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to stamp on the beta (must start with a number)"
+        # The versionCode comes from the version: 2.0.0-beta.N -> 200000N. A bare "2.0.0-beta" would
+        # derive 2000000, the same code as the production 2.0.0, so the default carries a counter.
+        default: "2.0.0-beta.5"
+  push:
+    branches: ["beta/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: web checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+
+      # One static server for every browser suite. Each suite starts its own mock API on a private
+      # port, so they can share the app server and run one after another.
+      - name: Serve the web app
+        run: |
+          python3 -m http.server 4011 --bind 127.0.0.1 --directory www &
+          echo "APP_SERVER=$!" >> "$GITHUB_ENV"
+          sleep 2
+
+      - name: Startup and chat
+        run: |
+          python3 tests/v2-smoke.py
+          python3 tests/v2-chat.py
+          python3 tests/v2-errors.py
+
+      - name: Streaming and Read Aloud
+        run: |
+          python3 tests/v2-stream.py
+          python3 tests/v2-tts.py
+
+      - name: Reasoning and system prompt
+        run: |
+          python3 tests/v2-reasoning.py
+          python3 tests/v2-providers.py
+          python3 tests/v2-sysprompt.py
+          python3 tests/v2-sysprompt-upgrade.py
+
+      - name: Bridge diagnostics
+        run: python3 tests/v2-bridge.py
+
+      - name: Beta packaging and update rules
+        run: |
+          python3 tests/v2-android.py
+          python3 tests/v2-beta.py
+
+  build:
+    name: beta apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      BETA_VERSION: ${{ github.event.inputs.version || '2.0.0-beta.5' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Installed before the beta stamp: `npm ci` refuses to run when package.json no longer matches
+      # the lockfile, and the stamp rewrites the version in package.json.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Mark the build as beta
+        run: APP_VERSION="$BETA_VERSION" node scripts/prepare-beta.mjs
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Sync web assets
+        run: npx cap sync android
+
+      - name: Patch Android project
+        env:
+          K1_APP_ID: com.joyanto.k1agent.beta
+          K1_APP_NAME: K1 Beta
+          APP_VERSION: ${{ env.BETA_VERSION }}
+        run: node scripts/prepare-android.mjs
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk "out/K1-${BETA_VERSION}.apk"
+          ls -lh out
+
+      - name: Verify the APK is what it claims to be
+        run: |
+          python3 scripts/verify-apk.py "out/K1-${BETA_VERSION}.apk" \
+            --app-id com.joyanto.k1agent.beta \
+            --version "$BETA_VERSION" \
+            --min-version-code 2000001 \
+            --channel beta \
+            --expect-plugin K1NativePlugin --expect-plugin K1Git --expect-plugin K1Remote
+
+      - name: Summary
+        run: |
+          {
+            echo "### K1 $BETA_VERSION (beta)"
+            echo ""
+            echo "Installs next to the real app as **K1 Beta** (\`com.joyanto.k1agent.beta\`), signed with a debug key."
+            echo "It does not check for or install production updates."
+            echo ""
+            echo "Download **K1-$BETA_VERSION** below, then open the .apk on the phone."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: K1-${{ env.BETA_VERSION }}
+          path: out/*
+          if-no-files-found: error
