@@ -124,6 +124,40 @@ storage, provider authority and receiver permission, and no production update ch
   covers the generated projects; `tests/v2-smoke.py` needs
   `python -m http.server 4011 --directory www` running.
 
-`.github/workflows/android-beta.yml` is the dedicated beta workflow, but the token
-used in this workspace cannot write `.github/workflows/` (403 on tree creation), so
-it is not on GitHub yet; the branch build above is what produces the artifact.
+`.github/workflows/android-beta.yml` is the dedicated beta workflow. It is now on
+GitHub (the workflow-scoped token landed it); the branch build above is what
+produces the artifact.
+
+## Release gates learned the hard way
+
+- **Label must be derived from the app id, not only set when a beta name is
+  passed.** The old `appName = K1_APP_NAME || beta.appName || ''` left a stale
+  `K1 Beta` in `strings.xml` when a production build ran over a tree a beta run
+  had already stamped, so the production package `com.joyanto.k1agent` shipped
+  labelled "K1 Beta". A test that only builds a *fresh* production tree cannot
+  see this: it has to prepare beta, then prepare production, then read
+  `strings.xml`. That `restamp` case is now in `tests/v2-beta.py`.
+- **`paintThink` must keep the `live` class.** Reusing one reasoning card instead
+  of rebuilding it meant the incremental painter created `details` with
+  `className='think'` and never added `live`, so a streaming thinking answer
+  looked finished. `thinkState` returns `live`, and the painter applies
+  `'think' + (live ? ' live' : '')` both on create and on reuse.
+  `tests/v100-rebrand.py` ("reasoning card marked live") catches it.
+- **A bare exit 0 with no PASS/RESULT lines means the static server on :4011 is
+  missing**, not that the suite passed. Count PASS/FAIL.
+- **The local tree is not a superset of the remote.** `.github/workflows/*` and
+  `package-lock.json` exist on GitHub but not here, so replacing the tree
+  wholesale deletes them and breaks CI. Push an explicit path list with
+  `base_tree` and confirm the commit reports the expected file count.
+
+## Signing
+
+`scripts/prepare-android.mjs` patches `signingConfigs` only when `K1_KEYSTORE`
+is set, reading the other three values from `K1_KEYSTORE_PASSWORD`,
+`K1_KEY_ALIAS`, `K1_KEY_PASSWORD` — nothing secret lives in the repo.
+`assembleRelease` with a throwaway PKCS12 key produces an APK signed by that key
+instead of `CN=Android Debug`, which is the proof the wiring is correct.
+`CONTRIBUTING.md` documents the four CI secrets (`KEYSTORE_BASE64`,
+`KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`). Keep any real keystore out of
+the repo and backed up: an update only installs over the previous app when it is
+signed with the same key, and V1 users must keep upgrading losslessly.
