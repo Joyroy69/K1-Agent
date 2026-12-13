@@ -149,6 +149,18 @@ try:
     manifest = read(os.path.join(p1, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'))
     check('service is fully qualified', 'android:name="com.joyanto.k1agent.K1WorkService"' in manifest, manifest[-400:])
     check('local http servers allowed', 'android:usesCleartextTraffic="true"' in manifest, manifest[:400])
+    # K1CameraActivity extends AppCompatActivity (CameraX needs a LifecycleOwner), and an
+    # AppCompatActivity inflates with a plain system theme only by throwing IllegalStateException
+    # at setContentView. This is cheaper than launching an emulator, and it is the exact crash.
+    cam = re.search(r'<activity[^>]*android:name="[^"]*K1CameraActivity"[^>]*>', manifest)
+    camtheme = re.search(r'android:theme="([^"]+)"', cam.group(0)) if cam else None
+    camsrc = os.path.join(p1, 'android', 'app', 'src', 'main', 'java', 'com', 'joyanto', 'k1agent', 'K1CameraActivity.java')
+    camcode = read(camsrc) if os.path.exists(camsrc) else ''
+    check('camera activity declared', cam is not None)
+    check('camera activity uses an AppCompat theme',
+          bool(camtheme) and 'AppCompat' in camtheme.group(1), camtheme and camtheme.group(1))
+    if 'AppCompatActivity' in camcode:
+        check('AppCompat camera activity is not exported', 'android:exported="false"' in cam.group(0), cam.group(0)[:300])
     for helper in ('K1Git', 'K1Remote', 'K1WorkService'):
         jav = os.path.join(p1, 'android', 'app', 'src', 'main', 'java', 'com', 'joyanto', 'k1agent', helper + '.java')
         check(helper + ' next to the activity', os.path.exists(jav))

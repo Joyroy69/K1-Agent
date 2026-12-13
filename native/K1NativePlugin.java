@@ -86,6 +86,7 @@ import javax.crypto.spec.GCMParameterSpec;
  */
 @CapacitorPlugin(name = "K1Native", permissions = {
         @Permission(strings = {"com.termux.permission.RUN_COMMAND"}, alias = "termux"),
+        @Permission(strings = {"android.permission.CAMERA"}, alias = "camera"),
         @Permission(strings = {"android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_EXTERNAL_STORAGE"}, alias = "storage")
 })
 public class K1NativePlugin extends Plugin {
@@ -470,6 +471,106 @@ public class K1NativePlugin extends Plugin {
             pool.execute(cc::disconnect);
         }
         call.resolve();
+    }
+
+    // ------------------------------------------------------------------ camera capture
+
+    /**
+     * Opens the in-app camera and returns the photos it produced as base64 JPEG plus the cache path.
+     * The permission is declared here so Capacitor only asks for it when the user taps the camera,
+     * never at startup; the activity re-checks it as well, because the user may revoke it later.
+     */
+    @PluginMethod
+    public void cameraCapture(PluginCall call) {
+        if (getActivity() == null) { call.reject("The camera is not available right now."); return; }
+        Intent i = new Intent(getContext(), K1CameraActivity.class);
+        i.putExtra(K1CameraActivity.EXTRA_FRONT, Boolean.TRUE.equals(call.getBoolean("front", false)));
+        i.putExtra(K1CameraActivity.EXTRA_MULTI, Boolean.TRUE.equals(call.getBoolean("multi", false)));
+        startActivityForResult(call, i, "cameraResult");
+    }
+
+    @ActivityCallback
+    private void cameraResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK) {
+            // A cancel is a normal outcome, not an error the UI should report as a failure.
+            JSObject out = new JSObject();
+            out.put("cancelled", true);
+            out.put("photos", new JSArray());
+            call.resolve(out);
+            return;
+        }
+        Intent data = result.getData();
+        String[] paths = data == null ? null : data.getStringArrayExtra(K1CameraActivity.EXTRA_PATHS);
+        if (paths == null || paths.length == 0) {
+            // Nothing was captured (for example the permission was refused); report it as a cancel.
+            JSObject out = new JSObject();
+            out.put("cancelled", true);
+            out.put("photos", new JSArray());
+            call.resolve(out);
+            return;
+        }
+        pool.execute(() -> {
+            try {
+                File dir = new File(getContext().getCacheDir(), "camera");
+                JSArray photos = new JSArray();
+                for (String p : paths) {
+                    File f = new File(p);
+                    // Never hand back a path outside our own camera cache.
+                    if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath()) || !f.exists()) continue;
+                    JSObject o = new JSObject();
+                    o.put("data", Base64.encodeToString(readAll(f), Base64.NO_WRAP));
+                    o.put("mime", "image/jpeg");
+                    o.put("name", f.getName());
+                    o.put("path", f.getAbsolutePath());
+                    o.put("size", f.length());
+                    photos.put(o);
+                }
+                JSObject out = new JSObject();
+                out.put("cancelled", photos.length() == 0);
+                out.put("photos", photos);
+                call.resolve(out);
+            } catch (Exception e) {
+                call.reject("Could not read the captured photo: " + e.getMessage());
+            }
+        });
+    }
+
+    /** Drops a capture that the user removed from the composer, so the cache does not grow forever. */
+    @PluginMethod
+    public void cameraDiscard(PluginCall call) {
+        String path = call.getString("path");
+        if (path != null) {
+            File f = new File(path);
+            // Only ever delete inside our own camera cache directory.
+            File dir = new File(getContext().getCacheDir(), "camera");
+            try {
+                if (f.getCanonicalPath().startsWith(dir.getCanonicalPath())) {
+                    if (f.exists()) f.delete();
+                }
+            } catch (Exception ignored) {
+                // A path that cannot be resolved is simply not ours to delete.
+            }
+        }
+        call.resolve();
+    }
+
+    /** Clears the whole capture cache; called when a message with photos is sent. */
+    @PluginMethod
+    public void cameraClear(PluginCall call) {
+        File dir = new File(getContext().getCacheDir(), "camera");
+        File[] all = dir.listFiles();
+        if (all != null) for (File f : all) f.delete();
+        call.resolve();
+    }
+
+    private static byte[] readAll(File f) throws Exception {
+        try (InputStream in = new FileInputStream(f); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        }
     }
 
     // ------------------------------------------------------------------ folder access (SAF)

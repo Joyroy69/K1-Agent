@@ -42,6 +42,19 @@ The V2 release: Read Aloud, readable answers and real model controls. Nothing fr
 - A check that never answers now gives up after 15 seconds and reports it, instead of leaving the button on "Checking..." for ever.
 - A failed check with nothing saved shows the reason ("No connection", "GitHub answered 503") instead of "Not checked". A saved answer keeps its download link when a later check fails.
 
+### Pictures and the camera
+- A camera button in the message box takes a photo inside K1. The picture stays in the app's private cache until you send it; leaving the camera without using it deletes it.
+- Several pictures can go in one message. The composer shows each one as a real thumbnail with a count, and each can be removed before sending.
+- How many pictures one message may carry is stated, not guessed: the provider's documented limit where one exists, a safe default otherwise, and **Settings > Models > Pictures** sets your own number per model with a one-line explanation of where the number came from.
+- Pictures beyond the limit are never dropped silently; K1 says how many were not added and why.
+- Large pictures are scaled to the provider's longest-edge limit before sending, so a 3000-pixel photo is not sent as-is and refused. The decision uses the real pixel size from the file header, not just the file size.
+- Photos taken with the phone held sideways are rotated upright using the EXIF orientation, instead of arriving lying on their side.
+- One tap on a picture's remove button removes exactly that picture.
+- The camera shows **Flash off / Flash on** as a labelled pill, so the torch state is readable before you shoot instead of a bare icon.
+- Rotating the phone mid-session keeps every photo you already took; the count, Finish and the live preview all come back as they were.
+- Leaving the camera without using it deletes every photo from the session, not just the last one.
+- The camera button fits beside the reasoning chip on narrow phones: the chip shortens to whole words instead of being clipped mid-label.
+
 ### Android
 - The app's entry point is now always the activity that registers the native plugin, and a build fails instead of producing an APK whose launcher cannot reach Android. This is what broke the 2.0.0-beta test build; a regression test now covers it.
 - Settings > About shows an **Android bridge** state and Diagnostics lists what the build can reach, so a build that cannot talk to its native side says so once instead of failing feature by feature.

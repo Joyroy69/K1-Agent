@@ -391,3 +391,22 @@ export const Device = {
     await plugin.setTimer({ seconds, message });
   },
 };
+
+// ------------------------------------------------------------------ camera
+/** In-app capture. Returns {cancelled} or {photos:[{mime,data,name,path,size}]}. */
+export const Camera = {
+  get available() { return !!plugin; },
+  async capture({ front = false, multi = false } = {}) {
+    if (!plugin) throw new Error('Taking a photo works only in the Android app.');
+    const r = await plugin.cameraCapture({ front: !!front, multi: !!multi });
+    if (r && r.cancelled) return { cancelled: true, photos: [] };
+    return { cancelled: false, photos: (r && r.photos) || [] };
+  },
+  /** Removes one capture the user dropped, so the cache does not keep orphan files. */
+  async discard(path) {
+    if (plugin && path) { try { await plugin.cameraDiscard({ path }); } catch (e) { /* already gone */ } }
+  },
+  async clear() {
+    if (plugin) { try { await plugin.cameraClear({}); } catch (e) { /* nothing to clear */ } }
+  },
+};

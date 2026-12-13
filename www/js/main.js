@@ -1,7 +1,7 @@
 // K1 (Android) - UI layer. All data stays on this phone.
 import { $, $$, esc, uid, fmtBytes, fmtTok, ago, dayKey, dayKeyAgo, copyText } from './util.js';
 import { db, kvGet, kvSet } from './db.js';
-import { secure, fs, App, Termux, AllFiles, Work, Launch, setBars, isNative, Speech, bridgeStatus } from './native.js';
+import { secure, fs, App, Termux, AllFiles, Work, Launch, setBars, isNative, Speech, bridgeStatus, Camera } from './native.js';
 import * as D from './diag.js';
 import { highlight, langOf } from './highlight.js';
 import { diffHtml } from './diffview.js';
@@ -11,7 +11,7 @@ import { getTermuxPath, setTermuxPath, hasCustomTermuxPath, runTermux, isRiskyCo
 import * as CI from './ci.js';
 import { renderMarkdown, tableData, tableMarkdown, tableCsv } from './md.js';
 import { reader, speechParts, tableSentences } from './tts.js';
-import { reasoningFor, choiceLabel, chipLabel, reasoningKey, describeRequest, serializeReasoning, fieldsText, metaFresh, SOURCE_LABEL } from './capabilities.js';
+import { reasoningFor, choiceLabel, chipLabel, chipParts, reasoningKey, describeRequest, serializeReasoning, fieldsText, metaFresh, SOURCE_LABEL } from './capabilities.js';
 import * as A from './agent.js';
 import * as G from './git.js';
 import { isSecretPath, isEnvLike, maskEnv, protectionOn, scrub, redactPatterns } from './secrets.js';
@@ -19,6 +19,7 @@ import { SUPPORT_EMAIL, APP_VERSION, UPDATE_CHANNEL } from './config.js';
 import { checkUpdate, isNewer, REPO_URL } from './update.js';
 import { officeText, isOffice, isPdf, pdfText, PDF_MAX_BYTES } from './docs.js';
 import { prepareImage } from './image.js';
+import { imageLimit, maxEdge, SAFE_DEFAULT } from './imagelimits.js';
 import { isHtmlName, bundleFromFolder, bundleText } from './preview.js';
 import { testServer, saveSecret, dropSecret, getSecret, remoteFolderOf, rememberServer, closeServer, remoteRead, remoteWrite, BIG_FILE } from './remote.js';
 import { scratchFolder, scratchFiles, scratchCount, scratchClear, scratchUsage, SCRATCH_CAP } from './scratch.js';
@@ -102,7 +103,7 @@ document.addEventListener('pointerdown', (e) => {
 document.addEventListener('click', (e) => { if (tapEat && Date.now() < tapEat) { tapEat = 0; e.stopPropagation(); e.preventDefault(); } }, true);
 /** Notification: a short pill for one line, a card when there is a detail. Tap a card to see the full text and copy it. `opts.action = { label, fn }` adds a button. */
 function toast(t, opts = {}) {
-  const el = $('#toast'); const text = String(t == null ? '' : t).trim(); if (!text) return;
+  const el = $('#toast'); if (!el) return; const text = String(t == null ? '' : t).trim(); if (!text) return;
   const kind = opts.kind || toastKind(text);
   if (!shows(kind, opts)) return;
   let title = text; let detail = '';
@@ -616,16 +617,16 @@ function thinkLabelOf(m, live, sv) {
   if (showMs && m.thinkMs >= 100) return (summary ? 'Reasoning summary' : 'Thought') + ' for ' + thinkSeconds(m.thinkMs);
   return live ? (summary ? 'Reasoning summary\u2026' : 'Thinking\u2026') : (summary ? 'Reasoning summary' : 'Thought');
 }
-/** Reasoning card. Visibility, auto-collapse and timing are Settings > Chat > Thinking. */
-function thinkHtml(m, live, el, sv) {
+/** One computation shared by the HTML builder and the in-place painter, so they can never disagree. */
+function thinkState(m, live, el, sv) {
   const vis = (sv && sv.thinkVisible) || 'auto';
-  if (vis === 'hidden') return '';
+  if (vis === 'hidden') return null;
   if (!m.thought) {
     // Explicit provider activity but no displayable text: one compact live row, no empty panel.
-    if (live && m.thinkStatus && !m.text) return '<div class="thinkrow live">' + ICON('bulb') + '<span class="lbl">Thinking\u2026</span></div>';
+    if (live && m.thinkStatus && !m.text) return { row: 'Thinking\u2026', live: true };
     // No provider-visible reasoning: a plain row, never an empty expand button.
-    if (!live && m.thinkMs >= 100 && sv && sv.thinkDuration !== false) return '<div class="thinkrow">' + ICON('bulb') + '<span class="lbl">' + thinkLabelOf(m, false, sv) + '</span></div>';
-    return '';
+    if (!live && m.thinkMs >= 100 && sv && sv.thinkDuration !== false) return { row: thinkLabelOf(m, false, sv), live: false };
+    return null;
   }
   let open;
   if (live) {
@@ -635,9 +636,95 @@ function thinkHtml(m, live, el, sv) {
     if (el.dataset.userOpen === '1') open = true;
     if (el.dataset.userClosed === '1') open = false;
   } else open = el.dataset.userOpen === '1' || (vis === 'expanded' && el.dataset.userClosed !== '1');
-  const text = live ? pacedThought(m, sv) : m.thought;
-  return '<details class="think' + (live ? ' live' : '') + '" data-tk="' + m.id + '"' + (open ? ' open' : '') + '><summary>' + ICON('bulb') +
-    '<span class="lbl">' + thinkLabelOf(m, live, sv) + '</span>' + ICON('chev') + '</summary><div class="tb">' + esc(text) + '</div></details>';
+  return { open, text: live ? pacedThought(m, sv) : m.thought, label: thinkLabelOf(m, live, sv) };
+}
+function thinkHtml(m, live, el, sv) {
+  const st = thinkState(m, live, el, sv);
+  if (!st) return '';
+  if (st.row !== undefined) return '<div class="thinkrow' + (st.live ? ' live' : '') + '">' + ICON('bulb') + '<span class="lbl">' + esc(st.row) + '</span></div>';
+  return '<details class="think' + (live ? ' live' : '') + '" data-tk="' + m.id + '"' + (st.open ? ' open' : '') + '><summary>' + ICON('bulb') +
+    '<span class="lbl">' + st.label + '</span>' + (live ? '<span class="ind"></span>' : '') + ICON('chev') + '</summary><div class="tb">' + esc(st.text) + '</div></details>';
+}
+/**
+ * Keeps one live reasoning card for as long as the same message streams.
+ * Rebuilding the card on every chunk restarted its entrance animation and dropped the inner scroll
+ * position, so this reuses the existing node and only appends text (with a short tail overlap so a
+ * word split across two chunks is never glued back together wrong).
+ */
+const THINK_TAIL = 64;
+// How far from the end the reader may sit and still be considered "following".
+const THINK_SLACK = 24;
+function thinkAtEnd(tb) { return tb.scrollHeight - tb.scrollTop - tb.clientHeight <= THINK_SLACK; }
+function followThink(nd) {
+  const tb = nd.querySelector('.tb');
+  // A direct assignment, not scrollTo({behavior:'smooth'}): animating on every chunk is what made
+  // the text jitter. Following is also a reader decision, so a manual scroll up suspends it.
+  if (tb && nd.dataset.follow !== '0') tb.scrollTop = tb.scrollHeight;
+}
+function paintThink(el, st) {
+  let nd = el.querySelector(':scope > details.think');
+  let row = el.querySelector(':scope > .thinkrow');
+  if (st.row !== undefined) {
+    // A plain row carries no streamed body, so nothing needs preserving: rebuild it only on change.
+    if (nd) { nd.remove(); nd = null; }
+    if (!row) { row = document.createElement('div'); row.className = 'thinkrow'; row.innerHTML = ICON('bulb') + '<span class="lbl"></span>'; el.insertBefore(row, el.firstChild); }
+    const cls = 'thinkrow' + (st.live ? ' live' : '');
+    if (row.className !== cls) row.className = cls;
+    const lbl = row.querySelector('.lbl');
+    if (lbl.textContent !== st.row) lbl.textContent = st.row;
+    return row;
+  }
+  if (row) { row.remove(); row = null; }
+  if (!nd) {
+    nd = document.createElement('details');
+    nd.className = 'think';
+    nd.innerHTML = '<summary>' + ICON('bulb') + '<span class="lbl"></span><span class="ind"></span>' + ICON('chev') + '</summary><div class="tb"></div>';
+    el.insertBefore(nd, el.firstChild);
+    // Entrance plays once, on the frame the card first appears, and never again.
+    nd.classList.add('anim');
+    nd.addEventListener('animationend', () => nd.classList.remove('anim'), { once: true });
+    nd.open = st.open;
+    nd.dataset.follow = '1';
+    nd.querySelector('summary').addEventListener('click', () => setTimeout(() => {
+      if (nd.open) { el.dataset.userOpen = '1'; delete el.dataset.userClosed; }
+      else { delete el.dataset.userOpen; el.dataset.userClosed = '1'; }
+    }, 0));
+    const tb0 = nd.querySelector('.tb');
+    tb0.addEventListener('scroll', () => { nd.dataset.follow = thinkAtEnd(tb0) ? '1' : '0'; }, { passive: true });
+  } else {
+    if (nd.classList.contains('anim')) nd.classList.remove('anim');
+    if (nd.open !== st.open) nd.open = st.open;
+  }
+  const lbl = nd.querySelector('.lbl');
+  if (lbl.textContent !== st.label) lbl.textContent = st.label;
+  const tb = nd.querySelector('.tb');
+  const cur = tb.textContent || '';
+  if (st.text !== cur) {
+    const grown = st.text.length > cur.length && st.text.startsWith(cur.slice(-THINK_TAIL));
+    if (grown) tb.appendChild(document.createTextNode(st.text.slice(cur.length)));
+    else tb.textContent = st.text;
+    followThink(nd);
+  }
+  return nd;
+}
+/**
+ * Paints the answer body and any trailing note without touching the reasoning card, which lives
+ * above it and must survive untouched from one streaming frame to the next.
+ */
+function paintBody(el, note, body) {
+  let noteEl = el.querySelector(':scope > .note');
+  if (!note) { if (noteEl) noteEl.remove(); }
+  else if (!noteEl) { noteEl = document.createElement('div'); el.insertBefore(noteEl, el.querySelector('.body')); }
+  if (note && noteEl.outerHTML !== note) { noteEl.outerHTML = note; noteEl = el.querySelector(':scope > .note'); }
+  let b = el.querySelector(':scope > .body');
+  if (!body) { if (b) b.remove(); return; }
+  if (!b) {
+    b = document.createElement('div');
+    b.className = 'body';
+    const anchor = el.querySelector(':scope > .note');
+    el.insertBefore(b, anchor ? anchor.nextSibling : el.querySelector('details.think') ? el.querySelector('details.think').nextSibling : el.firstChild);
+  }
+  if (b.innerHTML !== body) b.innerHTML = body;
 }
 function actsHtml(m, sv) {
   const busy = reader.speaking(m.id);
@@ -726,29 +813,25 @@ function renderMsg(m) {
     const live = m.status === 'streaming';
     const sv = S.settings || {};
     const txt = pacedText(m);
-    let h = '';
-    h += thinkHtml(m, live, el, sv);
+    // The reasoning card and the answer body are painted in place; only the parts that cannot
+    // change while streaming (notes, actions, footer) go through innerHTML.
+    const tp = thinkState(m, live, el, sv);
     const note = errorNote(m);
-    h += note;
     // The typed note already says what happened, so the raw bracket line would only repeat it.
     const shown = note ? String(txt).replace(/\n*\[Error: [^\]]*\]\s*$/, '') : txt;
-    if (shown) h += '<div class="body">' + renderMarkdown(shown) + '</div>';
-    else if (live && !m.calls.length && !m.thought) h += '<div class="body"><span class="dots"></span></div>';
-    if (live && m.text && txt.length < m.text.length) h += '<button type="button" class="showall" data-act="showall">Show full response</button>';
+    let body = '';
+    if (shown) body = renderMarkdown(shown);
+    else if (live && !m.calls.length && !m.thought) body = '<span class="dots"></span>';
+    if (live && m.text && txt.length < m.text.length) body += '<button type="button" class="showall" data-act="showall">Show full response</button>';
     if (!live && (m.text || m.status === 'error')) {
-      h += actsHtml(m, sv);
-      if (m.tin || m.tout) h += '<div class="meta">' + fmtTok(m.tin) + ' in \u00b7 ' + fmtTok(m.tout) + ' out</div>';
+      body += actsHtml(m, sv);
+      if (m.tin || m.tout) body += '<div class="meta">' + fmtTok(m.tin) + ' in \u00b7 ' + fmtTok(m.tout) + ' out</div>';
     }
-    if (!live && m.cont) h += '<div class="controw"><button class="btn primary sm" type="button" data-act="cont"><span class="lbl">Continue</span></button></div>';
-    el.innerHTML = h;
-    const nd = el.querySelector('details.think');
-    const sm = nd && nd.querySelector('summary');
-    // A click is the only signal of what the user wants; the open attribute we set ourselves must not count.
-    if (sm) sm.addEventListener('click', () => setTimeout(() => {
-      if (nd.open) { el.dataset.userOpen = '1'; delete el.dataset.userClosed; }
-      else { delete el.dataset.userOpen; if (live) el.dataset.userClosed = '1'; }
-    }, 0));
-    if (!h) el.style.display = 'none'; else el.style.display = '';
+    if (!live && m.cont) body += '<div class="controw"><button class="btn primary sm" type="button" data-act="cont"><span class="lbl">Continue</span></button></div>';
+    if (tp) paintThink(el, tp);
+    else el.querySelectorAll(':scope > details.think, :scope > .thinkrow').forEach((n) => n.remove());
+    paintBody(el, note, body);
+    if (!body && !note && !tp) el.style.display = 'none'; else el.style.display = '';
   } else if (m.role === 'event') {
     el.className = 'msg event'; el.innerHTML = ICON('folder') + '<span>' + esc(m.label || '') + '</span>';
   } else if (m.role === 'tool') {
@@ -934,7 +1017,13 @@ async function send(regenerate) {
   const attach = regenerate ? [] : S.attach;
   const images = attach.filter((a) => a.img).map((a) => ({ mime: a.mime, data: a.data }));
   const files = attach.filter((a) => !a.img);
-  if (!regenerate) { input.value = ''; autoGrow(); dropDraft(!!(S.chat && S.chat.fresh)); S.attach = []; drawChips(); if (text) { lastSent.text = text; lastSent.at = Date.now(); ghostGuard(text); } }
+  if (!regenerate) {
+    input.value = ''; autoGrow(); dropDraft(!!(S.chat && S.chat.fresh));
+    // The pictures are now part of the message, so the private camera copies can go.
+    if (S.attach.some((a) => a.path)) Camera.clear();
+    S.attach = []; drawChips();
+    if (text) { lastSent.text = text; lastSent.at = Date.now(); ghostGuard(text); }
+  }
   if (S.chat.fresh && !S.chat.title) { S.chat.title = (text || (attach[0] && attach[0].name) || 'New chat').slice(0, 48); }
   const tu = $('#turnUndo'); if (tu) tu.remove();
   $$('.controw').forEach((x) => x.remove()); const pd = $('#planDone'); if (pd) pd.remove(); input.placeholder = 'Message K1';
@@ -1038,15 +1127,97 @@ async function regenerate() {
 }
 
 // ------------------------------------------------------------ attachments
-function drawChips() {
-  $('#chips').innerHTML = S.attach.map((a, i) => '<span class="achip">' + (a.img ? '<img alt="" src="data:' + a.mime + ';base64,' + a.data + '">' : ICON('file')) + '<span class="lbl" style="max-width:120px">' + esc(a.name) + '</span><button type="button" class="icon-btn" data-rm="' + i + '">' + ICON('x') + '</button></span>').join('');
+/** The model and provider the composer is currently attached to, for limits and vision checks. */
+function activeModel() {
+  const m = S.models.find((x) => x.id === currentModelId());
+  const prov = m ? S.providers.find((p) => p.id === m.providerId) : null;
+  return { model: m, prov };
 }
-async function addFiles(list) {
-  let imageNote = false;
-  for (const f of Array.from(list)) {
+function activeLimit() {
+  const { model, prov } = activeModel();
+  return imageLimit(model, prov, S.settings);
+}
+const imageCount = () => S.attach.filter((a) => a.img).length;
+
+/**
+ * Adds pictures up to the model's limit and says plainly when some were dropped.
+ * Silently truncating would leave the user believing every picture was sent.
+ */
+async function addImages(list) {
+  const lim = activeLimit();
+  const room = Math.max(0, lim.max - imageCount());
+  const files = Array.from(list);
+  const take = files.slice(0, room);
+  const edge = maxEdge(activeModel().prov);
+  for (const f of take) {
     try {
-      if (WEIRD_MIME.test(f.type)) { const im = await prepareImage(f); S.attach.push({ img: true, name: f.name, mime: im.mime, data: im.data }); imageNote = true; }
-      else if (isPdf(f.name)) {
+      const im = await prepareImage(f, edge);
+      S.attach.push({ img: true, name: f.name || 'photo.jpg', mime: im.mime, data: im.data });
+    } catch (e) { toast(e.message, { kind: 'err' }); }
+  }
+  const dropped = files.length - take.length;
+  if (dropped > 0) {
+    toast('Only ' + lim.max + ' picture' + (lim.max === 1 ? '' : 's') + ' per message here, so ' + dropped + ' ' +
+      (dropped === 1 ? 'was' : 'were') + ' not added. ' + lim.why, { kind: 'warn' });
+  }
+  drawChips();
+  if (take.length) warnNoVision();
+}
+/** Photos straight from the in-app camera. Native only; the browser build has no camera button. */
+async function takePhoto() {
+  if (!Camera.available) { toast('Taking a photo works only in the Android app.', { kind: 'warn' }); return; }
+  const lim = activeLimit();
+  if (imageCount() >= lim.max) { toast('This model takes ' + lim.max + ' picture' + (lim.max === 1 ? '' : 's') + ' per message. Remove one first.', { kind: 'warn' }); return; }
+  try {
+    const r = await Camera.capture({ multi: lim.max > 1 });
+    if (r.cancelled || !r.photos.length) return;
+    const room = Math.max(0, lim.max - imageCount());
+    const edge = maxEdge(activeModel().prov);
+    const take = r.photos.slice(0, room);
+    for (const ph of take) {
+      try {
+        // A capture arrives as JPEG bytes; reuse the same pipeline so orientation and size match a picked file.
+        const blob = await (await fetch('data:' + ph.mime + ';base64,' + ph.data)).blob();
+        const f = new File([blob], ph.name || 'photo.jpg', { type: ph.mime || 'image/jpeg' });
+        const im = await prepareImage(f, edge);
+        S.attach.push({ img: true, name: f.name, mime: im.mime, data: im.data, path: ph.path || '' });
+      } catch (e) { toast(e.message, { kind: 'err' }); }
+    }
+    for (const extra of r.photos.slice(room)) await Camera.discard(extra.path);
+    const skipped = r.photos.length - take.length;
+    if (skipped > 0) toast(skipped + ' photo' + (skipped === 1 ? '' : 's') + ' not added: ' + lim.max + ' per message here. ' + lim.why, { kind: 'warn' });
+    drawChips();
+    if (take.length) warnNoVision();
+  } catch (e) {
+    toast(e.message || 'The camera could not be opened.', { kind: 'err' });
+  }
+}
+async function removeAttach(i) {
+  const a = S.attach[i];
+  if (!a) return;
+  if (a.path) await Camera.discard(a.path);
+  S.attach.splice(i, 1);
+  drawChips();
+}
+function drawChips() {
+  const lim = activeLimit();
+  const n = imageCount();
+  const over = n > lim.max;
+  const counter = n ? '<span class="achip-count' + (over ? ' over' : '') + '" title="' + esc(lim.why) + '">' + n + '/' + lim.max + ' pictures</span>' : '';
+  $('#chips').innerHTML = S.attach.map((a, i) => '<span class="achip' + (a.img ? ' photo' : '') + '">' +
+    (a.img ? '<img alt="" src="data:' + a.mime + ';base64,' + a.data + '">' : ICON('file')) +
+    '<span class="lbl" style="max-width:120px">' + esc(a.name) + '</span>' +
+    '<button type="button" class="icon-btn" data-rm="' + i + '" aria-label="Remove ' + esc(a.name) + '">' + ICON('x') + '</button></span>').join('') + counter;
+}
+/** Documents and text files. Pictures go through addImages first, so the limit is applied once. */
+async function addFiles(list) {
+  const all = Array.from(list);
+  const pics = all.filter((f) => WEIRD_MIME.test(f.type));
+  const rest = all.filter((f) => !WEIRD_MIME.test(f.type));
+  if (pics.length) await addImages(pics);
+  for (const f of rest) {
+    try {
+      if (isPdf(f.name)) {
         if (f.size > PDF_MAX_BYTES) toast(f.name + ' is too large (max 15 MB).', { kind: 'warn' });
         else { const r = await pdfText(f); S.attach.push({ name: f.name, text: '[PDF: ' + r.pages + ' page' + (r.pages === 1 ? '' : 's') + (r.cut ? ', first ' + r.read + ' pages read because the file is long' : '') + ']\n' + r.text }); }
       }
@@ -1056,7 +1227,6 @@ async function addFiles(list) {
     } catch (e) { toast(e.message, { kind: 'err' }); }
   }
   drawChips();
-  if (imageNote) warnNoVision();
 }
 function warnNoVision() {
   const m = S.models.find((x) => x.id === currentModelId());
@@ -1147,7 +1317,20 @@ function drawThink() {
   const next = snap && snap.key === r.key && snap.id !== r.id;
   const source = SOURCE_LABEL[r.caps.source] || 'Not known';
   if (chip) {
-    chip.textContent = next ? label + ' \u00b7 next' : (snap ? label + ' \u00b7 ' + source : label);
+    const full = next ? label + ' \u00b7 next' : (snap ? label + ' \u00b7 ' + source : label);
+    const { head, tail } = chipParts(label);
+    // Richest text first; drop the detail before the state suffix, and the suffix only if it still
+    // does not fit, so the chip never ends mid-word.
+    const suffix = full.slice(label.length);
+    const options = tail ? [full, head + suffix, head] : [full, head];
+    chip.textContent = options[0];
+    if (chip.scrollWidth > chip.clientWidth + 1) {
+      chip.textContent = options.find((t, i) => {
+        if (!i) return false;
+        chip.textContent = t;
+        return chip.scrollWidth <= chip.clientWidth + 1;
+      }) || options[options.length - 1];
+    }
     const tl = 'Reasoning: ' + label + ' \u00b7 ' + source + (next ? '. Applies to your next message' : '') + '. Tap to change.';
     chip.setAttribute('aria-label', tl); chip.title = tl;
     chip.classList.toggle('on', r.id !== 'auto');
@@ -2480,7 +2663,7 @@ function openSettings() {
     S.providers.map((p) => '<div class="row-item">' + ICON('key') + '<div class="grow"><div class="t">' + esc(p.name) + '</div><div class="s">' + esc(p.baseUrl) + '</div></div><button class="btn sm" data-key="' + p.id + '"><span class="lbl">Change key</span></button><button class="icon-btn" data-rp="' + p.id + '" aria-label="Remove">' + ICON('trash') + '</button></div>').join('') +
     '<button id="addProv" class="btn" style="width:100%;margin-top:8px">' + ICON('plus') + '<span class="lbl">Add provider</span></button>' +
     '<div class="h3">Models</div>' +
-    S.models.map((m) => '<div class="row-item"><div class="grow"><div class="t">' + esc(m.apiModel) + '</div><div class="s">' + esc((S.providers.find((x) => x.id === m.providerId) || {}).name || '') + '</div></div><button class="btn sm" data-rsm="' + esc(m.id) + '"><span class="lbl">Reasoning</span></button><button class="icon-btn" data-rmm="' + m.id + '" aria-label="Remove ' + esc(m.apiModel) + '">' + ICON('x') + '</button></div>').join('') +
+    S.models.map((m) => '<div class="row-item"><div class="grow"><div class="t">' + esc(m.apiModel) + '</div><div class="s">' + esc((S.providers.find((x) => x.id === m.providerId) || {}).name || '') + '</div></div><button class="btn sm" data-rpi="' + esc(m.id) + '"><span class="lbl">Pictures</span></button><button class="btn sm" data-rsm="' + esc(m.id) + '"><span class="lbl">Reasoning</span></button><button class="icon-btn" data-rmm="' + m.id + '" aria-label="Remove ' + esc(m.apiModel) + '">' + ICON('x') + '</button></div>').join('') +
     S.providers.map((p) => '<button class="btn" data-am="' + p.id + '" style="width:100%;margin-top:8px">' + ICON('plus') + '<span class="lbl">Add model to ' + esc(p.name) + '</span></button>').join('') +
     '<div class="h3">Chat</div>' +
     '<label class="field"><span>Default model</span><select id="setModel">' + S.models.map((m) => '<option value="' + esc(m.id) + '"' + (m.id === st.defaultModel ? ' selected' : '') + '>' + esc(modelLabel(m)) + '</option>').join('') + '</select></label>' +
@@ -2590,6 +2773,11 @@ function openSettings() {
     const mm = S.models.find((x) => x.id === b.dataset.rsm);
     const pp = mm && S.providers.find((x) => x.id === mm.providerId);
     if (mm && pp) openReasoningSettings(pp, mm);
+  });
+  $$('[data-rpi]', body).forEach((b) => b.onclick = () => {
+    const mm = S.models.find((x) => x.id === b.dataset.rpi);
+    const pp = mm && S.providers.find((x) => x.id === mm.providerId);
+    if (mm && pp) openImageLimit(mm, pp);
   });
   $$('[data-rmm]', body).forEach((b) => b.onclick = async () => {
     S.models = S.models.filter((m) => m.id !== b.dataset.rmm); await A.saveModels(S.models);
@@ -2735,6 +2923,38 @@ function save(p) {
   S.settings = { ...S.settings, ...p };
   saveChain = saveChain.then(() => A.saveSettings(p)).catch(() => {});
   return saveChain;
+}
+
+/**
+ * Settings > Models > Pictures: how many images one message may carry for this model.
+ * The number shown is the one actually used, and where it came from is stated, never implied.
+ */
+function openImageLimit(model, prov) {
+  const body = sheet('Pictures \u00b7 ' + model.apiModel, { back: openSettings });
+  const lim = imageLimit(model, prov, S.settings);
+  const own = (S.settings.imageLimits || {})[model.id] || '';
+  body.innerHTML =
+    '<div class="think-head"><div class="th-m">' + esc(model.apiModel) + '</div><div class="th-s">' + esc(prov.name) + '</div></div>' +
+    '<div class="kv"><span>Pictures per message</span><span>' + lim.max + '</span></div>' +
+    '<div class="kv"><span>Where that comes from</span><span>' + esc(lim.source === 'you' ? 'Your setting' : lim.source === 'provider' ? 'Provider limit' : 'K1 default') + '</span></div>' +
+    '<div class="note">' + esc(lim.why) + ' Pictures are sent to the provider. Taking a photo keeps it in K1 until you send it.</div>' +
+    '<label class="field"><span>Your own limit</span><input id="imgLimit" type="number" min="1" max="60" step="1" value="' + esc(String(own)) + '" placeholder="' + lim.max + '"><small>Leave it empty to use the number above. Raise it if your plan really accepts more; K1 cannot check that for you.</small></label>' +
+    '<div class="row2"><button id="imgLimitSave" class="btn primary" type="button"><span class="lbl">Save</span></button><button id="imgLimitReset" class="btn" type="button"><span class="lbl">Use the default</span></button></div>' +
+    '<div id="imgLimitMsg" class="note"></div>';
+  const write = async (n) => {
+    const all = { ...(S.settings.imageLimits || {}) };
+    if (n) all[model.id] = n; else delete all[model.id];
+    await save({ imageLimits: all });
+    drawChips();
+    toast(n ? 'Limit set to ' + n + ' pictures' : 'Back to the default limit');
+    openImageLimit(model, prov);
+  };
+  $('#imgLimitSave').onclick = () => {
+    const v = Math.floor(Number($('#imgLimit').value));
+    if (!Number.isFinite(v) || v < 1 || v > 60) { $('#imgLimitMsg').innerHTML = '<div class="err">Enter a number from 1 to 60.</div>'; return; }
+    write(v);
+  };
+  $('#imgLimitReset').onclick = () => write(0);
 }
 
 /** Settings > About > Diagnostics: what the running app can actually reach, without any user data. */
@@ -3442,7 +3662,12 @@ function wire() {
   window.addEventListener('pagehide', () => { flushDraft(); });
   $('#attachBtn').onclick = () => $('#fileInput').click();
   $('#fileInput').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
-  $('#chips').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) { S.attach.splice(Number(b.dataset.rm), 1); drawChips(); } };
+  // The camera only exists in the app; a browser tab gets the plain file picker instead.
+  if (Camera.available) {
+    $('#cameraBtn').classList.remove('hidden');
+    $('#cameraBtn').onclick = () => takePhoto();
+  }
+  $('#chips').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) removeAttach(Number(b.dataset.rm)); };
   $('#ctxBtn').onclick = showRing;
   $('#planBtn').onclick = () => { if (!S.chat) return; S.chat.plan = !S.chat.plan; drawPlan(); persistChat(); toast(S.chat.plan ? 'Plan mode on: I only read and plan' : 'Plan mode off'); };
   $('#stopBtn').onclick = () => { if (S.running && runHere()) stopRun(); };
