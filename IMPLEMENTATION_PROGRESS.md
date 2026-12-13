@@ -97,7 +97,16 @@ therefore needs a voice installed on the device; the app exposes Android's TTS s
 Both are first-class presets in `www/js/providers.js: PRESETS`
 (`martllm` → `https://api.martllm.com/v1`; `experientiallabs` → `https://api.experientiallabs.ai/v1`),
 and `capabilities.js` documents MartLLM's `supports_reasoning` / `supported_parameters` discovery.
-**Gap:** no automated test asserts their capability records or request bodies.
+`tests/v2-providers.py` (**18 passed**) now asserts both presets, that neither route is given a
+fabricated effort value (`control == 'unknown'`, Auto sends no field), that ExperientialLabs carries a
+five-level user profile (low/medium/high/xhigh/max, default medium), that a configured profile
+serializes to `reasoning_effort`, and that an Anthropic route never receives that field.
+
+### 3.7 Automatic / manual / provider-managed configuration
+`main.js: openReasoningSettings()` exposes three modes — **Automatic** (verified docs + the provider's
+own model record), **Provider managed** (send nothing), **Manual** (the user's own values) — with a
+capability source, a last-refresh age, a local request preview and a reset. `suggestedProfileFor()`
+supplies the documented defaults. The model-record refresh path is `refreshReasoningMeta()`.
 
 ---
 
