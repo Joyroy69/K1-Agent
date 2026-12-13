@@ -91,7 +91,7 @@ try:
                 check('broken: toast points at diagnostics', 'About > Diagnostics' in (pg.text_content('#toast') or ''))
                 # the warning stays until dismissed (error toasts do not fade), and it covers the skip button
                 pg.click('#toast', force=True)
-                pg.wait_for_selector('#toast:not(.show)', timeout=10000)
+                pg.wait_for_function("!document.querySelector('#toast').classList.contains('show')", timeout=10000)
             pg.click('#sSkip')
             pg.wait_for_selector('#topFolderBtn')
             pg.click('#menuBtn')

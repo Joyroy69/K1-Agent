@@ -1782,10 +1782,25 @@ public class K1NativePlugin extends Plugin {
             out.put("sdk", android.os.Build.VERSION.SDK_INT);
             out.put("git", hasClass("K1Git"));
             out.put("remote", hasClass("K1Remote"));
-            out.put("tts", speechReady);
+            out.put("tts", ttsInstalled());
             call.resolve(out);
         } catch (Exception e) {
             call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    /**
+     * Whether this phone has a text-to-speech engine at all. `speechReady` only turns true after the
+     * engine has been bound, so reporting it made a healthy phone look broken until the first read.
+     */
+    private boolean ttsInstalled() {
+        try {
+            Intent probe = new Intent(TextToSpeech.Engine.ACTION_CHECK_TTS_DATA);
+            List<android.content.pm.ResolveInfo> found =
+                    getContext().getPackageManager().queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY);
+            return found != null && !found.isEmpty();
+        } catch (Exception e) {
+            return speechReady;
         }
     }
 
